@@ -92,9 +92,11 @@ python host_main.py
 :: 被控端
 python agent_main.py --server http://主控端IP:8080 --dir D:\LAN接收
 
-:: 打包成 exe（需 pip install pyinstaller；务必同时内嵌 icons，否则托盘图标会退回系统图标）
-pyinstaller --onefile --noconsole --name LANPush-Host --add-data "web;web" --add-data "icons;icons" --hidden-import tray host_main.py
-pyinstaller --onefile --noconsole --name LANPush-Agent --add-data "icons;icons" --hidden-import tray agent_main.py
+:: 打包成 exe（需 pip install pyinstaller）
+::   --icon 决定资源管理器里显示的 exe 图标，必须加，否则两台电脑上会看到 PyInstaller 默认图标
+::   --add-data 内嵌 icons 供托盘代码读取，两者用途不同，缺一不可
+pyinstaller --onefile --noconsole --name LANPush-Host --icon "icons\host.ico" --add-data "web;web" --add-data "icons;icons" --hidden-import tray host_main.py
+pyinstaller --onefile --noconsole --name LANPush-Agent --icon "icons\agent.ico" --add-data "icons;icons" --hidden-import tray agent_main.py
 ```
 
 打包时若 `--add-data` 用相对路径报错，把 `web` 换成其绝对路径即可。主控 web 资源改动后，**必须重新打包 `LANPush-Host.exe`** 才会生效。

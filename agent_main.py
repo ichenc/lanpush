@@ -680,13 +680,21 @@ def download_release(base, u):
         except Exception:
             pass
     url = str(u.get("url") or "").strip()
-    if not url.startswith("http://") or not url.startswith("https://"):
+    # 注意：这里必须是 and 而不是 or。
+    # 写成 or 时，http:// 开头的 URL 会因「不是 https://」而被误判为相对路径，
+    # 拼成 http://host:8080/http://host:8080/api/download... 导致 404。
+    if not (url.startswith("http://") or url.startswith("https://")):
         if not url.startswith("/"):
             url = "/" + url
         url = base.rstrip("/") + url
-    log("开始下载新版被控端：%s（%s）" % (u.get("version", "?"), human(total)))
+    log("开始下载新版被控端：v%s（%s）" % (u.get("version", "?"), human(total)))
     attempt = 0
     while True:
+        # 本地文件已完整（上次下载成功但后续步骤失败），无需再请求，
+        # 否则 Range 请求会得到 416 Range Not Satisfiable 而被误判为下载失败。
+        if total and target.exists() and target.stat().st_size == total:
+            log("  本地已存在完整升级包（%s），跳过下载" % human(total))
+            break
         try:
             headers = {"Range": "bytes=%d-" % start} if start > 0 else {}
             req = urllib.request.Request(url, headers=headers)
@@ -706,11 +714,22 @@ def download_release(base, u):
                                 if UPDATE_STATE.get("id") == u.get("id"):
                                     UPDATE_STATE["pct"] = min(95, int(start / total * 100))
             break
+        except urllib.error.HTTPError as e:
+            # 416：请求区间超出文件大小，说明本地文件其实已经完整
+            if e.code == 416 and target.exists() and (not total or target.stat().st_size >= total):
+                log("  服务器返回 416，本地升级包已完整，视为下载完成")
+                break
+            attempt += 1
+            if attempt >= MAX_RETRY:
+                raise IOError("升级包下载失败（重试 %d 次）：%s；请求地址 %s" % (attempt, e, url))
+            log("  升级包下载中断，%d 秒后续传…（%s）" % (min(2 * attempt, 10), url))
+            time.sleep(min(2 * attempt, 10))
+            start = target.stat().st_size if target.exists() else 0
         except Exception as e:
             attempt += 1
             if attempt >= MAX_RETRY:
-                raise IOError("升级包下载失败（重试 %d 次）：%s" % (attempt, e))
-            log("  升级包下载中断，%d 秒后续传…" % min(2 * attempt, 10))
+                raise IOError("升级包下载失败（重试 %d 次）：%s；请求地址 %s" % (attempt, e, url))
+            log("  升级包下载中断，%d 秒后续传…（%s）" % (min(2 * attempt, 10), url))
             time.sleep(min(2 * attempt, 10))
             start = target.stat().st_size if target.exists() else 0
     got = target.stat().st_size if target.exists() else 0
