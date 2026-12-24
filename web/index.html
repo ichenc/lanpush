@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>LANPush — 局域网文件分发</title>
-<link rel="icon" type="image/x-icon" href="/logo.png">
-<link rel="apple-touch-icon" href="/logo.png">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
 <style>
 /* ==========================================================================
    LANPush · Apple HIG 设计系统
@@ -261,6 +261,7 @@ button:disabled { cursor: not-allowed; }
 }
 .side-link:hover { background: var(--blue-tint); }
 .side-link:active { transform: scale(0.98); }
+a.side-link { text-decoration: none; }
 .side-row { display: flex; align-items: center; gap: 2px; }
 .side-row .side-link { flex: 1 1 auto; min-width: 0; padding-right: 6px; }
 .side-path { min-width: 0; color: var(--label-secondary); font-size: 0.75rem; font-weight: 400; }
@@ -761,9 +762,9 @@ button:disabled { cursor: not-allowed; }
 <!-- ===================== 顶部工具栏（Liquid Glass） ===================== -->
 <header class="toolbar glass">
   <div class="brand">
-    <img class="app-icon" src="/logo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
-    <span class="app-icon" style="display:none;background:linear-gradient(145deg,#0A84FF,#0062CC);color:#fff;align-items:center;justify-content:center" aria-hidden="true">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 17V6m0 0L7.8 10.2M12 6l4.2 4.2M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <img class="app-icon" src="logo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+    <span class="app-icon" style="display:none;background:linear-gradient(145deg,#4C8EF7,#2472E8);color:#fff;align-items:center;justify-content:center" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M7.2 18h9.6a4.2 4.2 0 0 0 .5-8.37A5.7 5.7 0 0 0 6.3 8.8 4.6 4.6 0 0 0 7.2 18Z" fill="currentColor"/><path d="M12 15.2V9.4m0 0-2.3 2.3M12 9.4l2.3 2.3" stroke="#2472E8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </span>
     <div class="brand-text">
       <span class="brand-name">LANPush</span>
@@ -843,13 +844,17 @@ button:disabled { cursor: not-allowed; }
         <div class="host-row"><span>文件仓库</span><b id="hostRepo" title="">-</b></div>
         <div class="host-row"><span>版本</span><b id="hostVer">-</b></div>
       </div>
+      <button class="side-link" onclick="openRepo()">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex:0 0 auto"><path d="M1.8 4.2h4.2l1.3 1.6h7v6.8H1.8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        打开待分发文件夹
+      </button>
       <div class="side-row">
-        <button class="side-link" onclick="openRepo()" id="repoAddrBtn" title="点击打开仓库目录">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex:0 0 auto"><path d="M1.8 4.2h4.2l1.3 1.6h7v6.8H1.8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <a class="side-link" href="https://github.com/ichenc/lanpush" target="_blank" rel="noopener" id="repoAddrBtn" title="打开 GitHub 仓库：https://github.com/ichenc/lanpush">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="flex:0 0 auto"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
           <span style="flex:0 0 auto">仓库地址</span>
-          <span id="repoAddrLabel" class="truncate side-path" style="margin-left:auto">-</span>
-        </button>
-        <button class="side-copy" onclick="copyRepoAddr()" title="复制仓库完整路径" aria-label="复制仓库完整路径">
+          <span id="repoAddrLabel" class="truncate side-path" style="margin-left:auto">ichenc/lanpush</span>
+        </a>
+        <button class="side-copy" onclick="copyRepoAddr()" title="复制 GitHub 仓库地址" aria-label="复制 GitHub 仓库地址">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.2" y="5.2" width="8.5" height="8.5" rx="1.8" stroke="currentColor" stroke-width="1.3"/><path d="M10.8 5.2V3.6a1.4 1.4 0 0 0-1.4-1.4H3.6a1.4 1.4 0 0 0-1.4 1.4v5.8a1.4 1.4 0 0 0 1.4 1.4h1.6" stroke="currentColor" stroke-width="1.3"/></svg>
         </button>
       </div>
@@ -978,10 +983,10 @@ button:disabled { cursor: not-allowed; }
             </div>
           </div>
 
-          <!-- 右下：实施进度 -->
-          <div class="group" aria-label="实施进度">
+          <!-- 右下：实时进度 -->
+          <div class="group" aria-label="实时进度">
             <div class="group-head">
-              <span class="group-title">实施进度</span>
+              <span class="group-title">实时进度</span>
               <span class="t-cap secondary" id="liveTaskMeta">暂无进行中的任务</span>
               <div class="group-actions">
                 <button class="text-btn" onclick="showView('progress')">查看全部</button>
@@ -1186,6 +1191,7 @@ button:disabled { cursor: not-allowed; }
    ========================================================================== */
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
+var GITHUB_REPO = "https://github.com/ichenc/lanpush";
 var state = { agents: [], repo: [], tasks: [], history: [], host: {}, version: "", release: null, upgrades: [], stats: null };
 var ui = {
   view: "compose", selDev: new Set(), selFile: new Set(), policy: "auto",
@@ -1498,9 +1504,8 @@ function renderChrome() {
   var repoPath = (state.host && state.host.repo) || "-";
   $("hostRepo").textContent = repoPath;
   $("hostRepo").title = repoPath;
-  $("repoAddrLabel").textContent = repoPath;
-  $("repoAddrLabel").title = repoPath;
-  $("repoAddrBtn").title = repoPath === "-" ? "点击打开仓库目录" : "点击打开仓库目录：" + repoPath;
+  $("repoAddrLabel").textContent = "ichenc/lanpush";
+  $("repoAddrLabel").title = GITHUB_REPO;
   $("hostVer").textContent = "v" + (state.version || "-");
   var st = state.stats || computeStats(state);
   $("onlineTxt").textContent = "在线 " + st.online + "/" + st.total;
@@ -2154,10 +2159,8 @@ function fallbackCopy(u) {
   i.remove();
 }
 function copyRepoAddr() {
-  var p = (state.host && state.host.repo) || "";
-  if (!p) return toast("未获取到仓库地址", "bad");
-  if (navigator.clipboard) navigator.clipboard.writeText(p).then(function () { toast("仓库地址已复制", "ok"); }).catch(function () { fallbackCopyText(p, "仓库地址已复制"); });
-  else fallbackCopyText(p, "仓库地址已复制");
+  if (navigator.clipboard) navigator.clipboard.writeText(GITHUB_REPO).then(function () { toast("GitHub 仓库地址已复制", "ok"); }).catch(function () { fallbackCopyText(GITHUB_REPO, "GitHub 仓库地址已复制"); });
+  else fallbackCopyText(GITHUB_REPO, "GitHub 仓库地址已复制");
 }
 function fallbackCopyText(text, okMsg) {
   var i = document.createElement("input"); i.value = text; document.body.appendChild(i); i.select();
