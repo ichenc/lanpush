@@ -19,7 +19,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from tray import tray_available, run_tray, IDI_INFORMATION, IDI_WARNING
+from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
 VERSION = "1.0.3"
 APP_NAME = "LANPush"
@@ -1048,8 +1048,65 @@ def html_page() -> str:
         return "<h1>界面文件缺失</h1><pre>%s\n%s</pre>" % (path, e)
 
 
+_HOST_MUTEX = None
+
+
+def single_instance() -> bool:
+    """命名互斥体，防止重复运行产生多个托盘图标"""
+    global _HOST_MUTEX
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        for name in ("Global\\LANPushHostMutex", "Local\\LANPushHostMutex"):
+            ctypes.set_last_error(0)
+            h = kernel32.CreateMutexW(None, False, name)
+            err = ctypes.get_last_error()
+            if not h:
+                continue
+            if err == 183:  # ERROR_ALREADY_EXISTS
+                return False
+            _HOST_MUTEX = h
+            return True
+        return True
+    except Exception:
+        return True
+
+
+def ensure_firewall():
+    """尽力为专用网络放行发现与控制台端口（非管理员时静默跳过）"""
+    if sys.platform != "win32":
+        return
+    rules = [
+        ("LANPush 主控端发现", "UDP", "8098,8099"),
+        ("LANPush 主控端控制台", "TCP", "%d-%d" % (int(CFG.get("port") or 8080), int(CFG.get("port") or 8080) + 11)),
+    ]
+    for name, proto, ports in rules:
+        try:
+            subprocess.run(
+                ["netsh", "advfirewall", "firewall", "add", "rule",
+                 "name=" + name, "dir=in", "action=allow", "profile=private",
+                 "protocol=" + proto, "localport=" + ports, "enable=yes"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=6,
+            )
+        except Exception:
+            pass
+
+
 def main():
     global ACTIVE_PORT
+    if not single_instance():
+        # 已有主控在运行：直接打开它的控制台，不重复创建托盘
+        try:
+            p = int((DATA / "active_port.txt").read_text(encoding="utf-8").strip())
+        except Exception:
+            p = int(CFG.get("port") or 8080)
+        webbrowser.open("http://127.0.0.1:%d" % p)
+        os._exit(0)
+    ensure_firewall()
     load_history()
     load_upgrades()
     port = int(CFG.get("port") or 8080)
@@ -1063,6 +1120,10 @@ def main():
         msgbox("没有可用端口（8080-8091 都被占用），程序退出。")
         return
     ACTIVE_PORT = port
+    try:
+        (DATA / "active_port.txt").write_text(str(port), encoding="utf-8")
+    except Exception:
+        pass
     httpd.daemon_threads = True
     threading.Thread(target=discovery_loop, daemon=True).start()
     threading.Thread(target=discovery_reply_loop, daemon=True).start()
@@ -1088,12 +1149,21 @@ def main():
             httpd.shutdown()
         except Exception:
             pass
+        try:
+            (DATA / "active_port.txt").unlink()
+        except Exception:
+            pass
+        stop_tray()
+        time.sleep(0.15)
         os._exit(0)
 
     def res_path(rel):
-        """兼容源码运行与 PyInstaller 打包后的资源路径"""
-        cand = Path(getattr(sys, "_MEIPASS", BASE)) / rel
-        return str(cand if cand.is_file() else BASE / rel)
+        """兼容源码运行与 PyInstaller 打包后的资源路径（含 exe 同级目录）"""
+        for root in (Path(getattr(sys, "_MEIPASS", BASE)), BASE, Path(sys.executable).resolve().parent):
+            cand = root / rel
+            if cand.is_file():
+                return str(cand)
+        return str(BASE / rel)
 
     items = [
         (1001, "打开控制台", open_console),

@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from tray import tray_available, run_tray, IDI_APPLICATION, IDI_WARNING
+from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
 VERSION = "1.0.3"
 APP_NAME = "LANPush 被控端"
@@ -170,6 +170,22 @@ def single_instance() -> bool:
         return True  # 都建不了就放行，避免误杀
     except Exception:
         return True
+
+
+def ensure_firewall():
+    """尽力为专用网络放行发现端口（非管理员时静默跳过，可用 bin/允许通过防火墙.bat）"""
+    if sys.platform != "win32":
+        return
+    try:
+        subprocess.run(
+            ["netsh", "advfirewall", "firewall", "add", "rule",
+             "name=LANPush 被控端发现", "dir=in", "action=allow", "profile=private",
+             "protocol=UDP", "localport=8099", "enable=yes"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=6,
+        )
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------- HTTP
@@ -830,6 +846,8 @@ def _tray_main():
     def do_exit():
         STATUS["running"] = False
         log("用户从托盘退出")
+        stop_tray()
+        time.sleep(0.15)
         # 不能等主循环优雅退出（可能在长 sleep），直接结束
         os._exit(0)
 
@@ -840,8 +858,12 @@ def _tray_main():
         (1004, None, None),
         (1005, "退出被控端", do_exit),
     ]
-    cand = Path(getattr(sys, "_MEIPASS", BASE)) / "icons" / "agent.ico"
-    icon_path = str(cand if cand.is_file() else BASE / "icons" / "agent.ico")
+    icon_path = ""
+    for root in (Path(getattr(sys, "_MEIPASS", BASE)), BASE, Path(sys.executable).resolve().parent):
+        cand = root / "icons" / "agent.ico"
+        if cand.is_file():
+            icon_path = str(cand)
+            break
     run_tray(
         "LANPush 被控端", items,
         on_double_click=show_log, icon_id=IDI_APPLICATION,
@@ -866,6 +888,7 @@ if __name__ == "__main__":
         except Exception:
             pass
         os._exit(0)
+    ensure_firewall()
     if tray_available():
         threading.Thread(target=_tray_main, daemon=False).start()
     while STATUS["running"]:

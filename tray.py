@@ -7,6 +7,7 @@ run_tray(...) 会阻塞在当前线程跑消息循环，请把网络逻辑放到
 """
 import ctypes
 import sys
+from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -132,6 +133,8 @@ if IS_WINDOWS:
     _user32.GetCursorPos.restype = wintypes.BOOL
     _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     _user32.PostMessageW.restype = wintypes.BOOL
+    _user32.DestroyWindow.argtypes = [wintypes.HWND]
+    _user32.DestroyWindow.restype = wintypes.BOOL
     _shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
     _shell32.Shell_NotifyIconW.restype = wintypes.BOOL
 
@@ -142,6 +145,18 @@ def _hiword(v):
 
 def _loword(v):
     return int(v) & 0xFFFF
+
+
+_ACTIVE = {"hwnd": None}
+
+
+def stop_tray():
+    """请求托盘消息循环退出，并触发 NIM_DELETE 清理托盘图标。"""
+    if IS_WINDOWS and _ACTIVE["hwnd"]:
+        try:
+            _user32.PostMessageW(_ACTIVE["hwnd"], WM_CLOSE, 0, 0)
+        except Exception:
+            pass
 
 
 def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_path=None):
@@ -205,9 +220,15 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
                         callbacks[cid]()
                     except Exception:
                         pass
+            elif msg == WM_CLOSE:
+                _user32.DestroyWindow(hwnd)
             elif msg == WM_DESTROY:
                 if state["nid"] is not None:
                     _shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(state["nid"]))
+                    state["nid"] = None
+                if state["custom_icon"]:
+                    _user32.DestroyIcon(state["custom_icon"])
+                    state["custom_icon"] = None
         except Exception:
             pass
         return _user32.DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -233,16 +254,21 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
         return False
     state["hwnd"] = hwnd
     state["proc"] = wnd_proc  # 防止被 GC
+    _ACTIVE["hwnd"] = hwnd
 
-    # 优先加载自定义 ico，失败则回退到系统图标
+    # 优先加载自定义 ico（32px，托盘清晰），失败则回退到系统图标
     custom_icon = None
-    if icon_path:
-        try:
-            custom_icon = _user32.LoadImageW(
-                None, str(icon_path), IMAGE_ICON, 0, 0, LR_LOADFROMFILE
-            )
-        except Exception:
-            custom_icon = None
+    if icon_path and Path(icon_path).is_file():
+        for size in (32, 16, 0):
+            try:
+                custom_icon = _user32.LoadImageW(
+                    None, str(icon_path), IMAGE_ICON, size, size, LR_LOADFROMFILE
+                )
+            except Exception:
+                custom_icon = None
+            if custom_icon:
+                break
+    state["custom_icon"] = custom_icon
     if custom_icon:
         hicon = custom_icon
     else:
@@ -275,6 +301,7 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
             break
         _user32.TranslateMessage(ctypes.byref(msg))
         _user32.DispatchMessageW(ctypes.byref(msg))
+    _ACTIVE["hwnd"] = None
     return True
 
 

@@ -23,8 +23,8 @@
 
 详见 [使用说明.md](使用说明.md)。简要流程：
 
-1. 把 `bin/LANPush-Host.exe` 放到主控电脑，双击运行（首次弹防火墙时选「专用网络」并允许）。
-2. 打开页面顶部显示的地址（默认 `http://127.0.0.1:8080`），点「打开文件夹」，把要发的文件或文件夹放进弹出的 `待分发` 目录。侧边栏「打开待分发文件夹」直达本地目录；「仓库地址」指向 GitHub 仓库 `https://github.com/ichenc/lanpush`，点击打开项目页，右侧小图标可复制地址。
+1. 把 `bin/LANPush-Host.exe` 放到主控电脑，双击运行（首次弹防火墙时选「专用网络」并允许）。主控端与被控端均有单实例保护，重复双击只会打开已有控制台，不会多出托盘图标。
+2. 打开页面顶部显示的地址（默认 `http://127.0.0.1:8080`），点「打开文件夹」，把要发的文件或文件夹放进弹出的 `待分发` 目录。侧边栏「仓库地址」指向 GitHub 仓库 `https://github.com/ichenc/lanpush`，点击打开项目页，右侧小图标可复制地址。
 3. 把 `bin/` 里的 `LANPush-Agent.exe` 和 `安装_开机自动运行.bat` 拷到每台被控电脑（建议 `C:\LANPush` 这样的无空格路径），双击安装脚本。
 4. 设备自动出现在网页列表 → 勾文件、勾设备 → 点「开始分发」（`⌘/Ctrl + Enter` 也可直接分发）。
 5. 后续要批量升级被控端：在「版本与升级」上传新版 exe，选择升级范围和灰度比例后推送，无需逐台拷盘。
@@ -51,6 +51,7 @@ bin/                     免安装 exe 与被控端安装脚本（直接用这�
   LANPush-Agent.exe      被控端，后台静默运行
   安装_开机自动运行.bat
   卸载_取消自动运行.bat
+  允许通过防火墙.bat     被控端搜不到主控端时，右键「以管理员身份运行」放行端口
   查看日志.bat
 host_main.py             主控端源码（Python 3）
 agent_main.py            被控端源码（Python 3）
@@ -76,9 +77,9 @@ python host_main.py
 :: 被控端
 python agent_main.py --server http://主控端IP:8080 --dir D:\LAN接收
 
-:: 打包成 exe（需 pip install pyinstaller）
-pyinstaller --onefile --noconsole --name LANPush-Host --add-data "web;web" --hidden-import tray host_main.py
-pyinstaller --onefile --noconsole --name LANPush-Agent --hidden-import tray agent_main.py
+:: 打包成 exe（需 pip install pyinstaller；务必同时内嵌 icons，否则托盘图标会退回系统图标）
+pyinstaller --onefile --noconsole --name LANPush-Host --add-data "web;web" --add-data "icons;icons" --hidden-import tray host_main.py
+pyinstaller --onefile --noconsole --name LANPush-Agent --add-data "icons;icons" --hidden-import tray agent_main.py
 ```
 
 打包时若 `--add-data` 用相对路径报错，把 `web` 换成其绝对路径即可。主控 web 资源改动后，**必须重新打包 `LANPush-Host.exe`** 才会生效。
@@ -108,7 +109,7 @@ pyinstaller --onefile --noconsole --name LANPush-Agent --hidden-import tray agen
 
 数据全程只在局域网内，不连外网。控制台**没有账号密码**，任何能访问 8080 端口的人都能下发文件或推送升级，请只部署在可信内网；多用户环境建议用防火墙把 8080 限制为指定的几台 IP。
 
-exe 未做数字签名，首次运行 Windows SmartScreen 可能提示，选「更多信息 → 仍要运行」。远程升级只接受由主控端发布并带 SHA-256 校验的 exe，请勿从不可信来源获取升级包。
+exe 未做数字签名，首次运行 Windows SmartScreen 可能提示，选「更多信息 → 仍要运行」。若被控端搜不到主控端，先右键以管理员身份运行 `bin/允许通过防火墙.bat` 放行专用网络的 UDP 8098/8099 与 TCP 8080-8091。远程升级只接受由主控端发布并带 SHA-256 校验的 exe，请勿从不可信来源获取升级包。
 
 ## 许可
 
