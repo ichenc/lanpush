@@ -772,7 +772,7 @@ def apply_update(base, aid, u):
         if ver == VERSION:
             UPDATE_DONE_IDS.add(uid)
             with UPDATE_LOCK:
-                UPDATE_STATE = {}
+                UPDATE_STATE.clear()
             report_update_status(base, aid, uid, "done", 100, "", ver)
             return
         new = download_release(base, u)
@@ -781,7 +781,7 @@ def apply_update(base, aid, u):
             log("升级跳过：" + msg)
             UPDATE_DONE_IDS.add(uid)
             with UPDATE_LOCK:
-                UPDATE_STATE = {}
+                UPDATE_STATE.clear()
             report_update_status(base, aid, uid, "failed", 100, msg)
             return
         exe = Path(sys.executable).resolve()
@@ -805,7 +805,7 @@ def apply_update(base, aid, u):
         log("升级失败：%s" % msg)
         UPDATE_DONE_IDS.add(uid)
         with UPDATE_LOCK:
-            UPDATE_STATE = {}
+            UPDATE_STATE.clear()
         report_update_status(base, aid, uid, "failed", 100, msg)
 
 
@@ -892,10 +892,11 @@ def main():
                 with UPDATE_LOCK:
                     needs_start = UPDATE_STATE.get("id") != upd["id"]
                     if needs_start:
-                        UPDATE_STATE = {
+                        UPDATE_STATE.clear()
+                        UPDATE_STATE.update({
                             "id": upd["id"], "status": "downloading", "pct": 0,
                             "msg": "", "ver": upd.get("version", ""),
-                        }
+                        })
                 if needs_start:
                     log("收到远程升级指令：v%s" % upd.get("version", "?"))
                     threading.Thread(target=apply_update, args=(server_url or base, aid, upd), daemon=True).start()
