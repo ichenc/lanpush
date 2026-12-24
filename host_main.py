@@ -9,12 +9,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
 import urllib.parse
+import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -413,6 +415,114 @@ def bump_patch(ver: str) -> str:
     return (m.group(1) + str(int(m.group(2)) + 1)) if m else "1.0.3"
 
 
+# 被控端支持「心跳下发 update 指令」的最早版本。
+# v1.0.3 之前的被控端（v1.0.1 / v1.0.2）只解析 heartbeat 里的 server + tasks，
+# 完全不认 update 字段，因此永远无法被远程升级 —— 必须先人工换一次 exe。
+MIN_UPGRADABLE_VER = "1.0.3"
+
+
+def ver_key(ver: str):
+    """把版本号拆成可比较的数值元组：'v1.0.4' -> (1, 0, 4)"""
+    parts = re.findall(r"\d+", str(ver or ""))
+    return tuple(int(p) for p in parts[:4])
+
+
+def ver_lt(a: str, b: str) -> bool:
+    """a 是否低于 b；无法解析的版本视为最低（视为过旧）"""
+    ka, kb = ver_key(a), ver_key(b)
+    if not ka:
+        return True
+    if not kb:
+        return False
+    n = max(len(ka), len(kb))
+    ka = ka + (0,) * (n - len(ka))
+    kb = kb + (0,) * (n - len(kb))
+    return ka < kb
+
+
+def agent_can_upgrade(a: dict) -> bool:
+    """该被控端是否具备远程升级能力（版本足够新）"""
+    return not ver_lt(str(a.get("ver") or ""), MIN_UPGRADABLE_VER)
+
+
+def make_bootstrap_bat(ver: str) -> str:
+    """生成「升级引导包」里的一键替换脚本（GBK 编码，中文 Windows 控制台可直接运行）
+
+    流程：停旧进程 → 备份旧 exe → 覆盖新 exe → 重启 → 失败自动回滚。
+    data/ 目录（机器 ID、接收目录配置）不在替换范围内，设备身份保持不变。
+    """
+    lines = [
+        "@echo off",
+        "chcp 936 >nul",
+        "title LANPush 被控端升级引导 v%s" % ver,
+        "echo.",
+        "echo  ==== LANPush 被控端一键升级 v%s ====" % ver,
+        "echo.",
+        "echo  本机被控端版本早于 v%s，不支持被主控端远程升级，" % MIN_UPGRADABLE_VER,
+        "echo  需要手动替换一次 exe。替换完成后即可支持远程升级。",
+        "echo.",
+        "set /p DIR=请输入本机 LANPush-Agent.exe 所在目录（直接回车 = 本目录）: ",
+        'if "%DIR%"=="" set "DIR=%~dp0"',
+        'set "EXE=%DIR%\\LANPush-Agent.exe"',
+        'if not exist "%EXE%" (',
+        "  echo  [!] 找不到 %EXE%，请检查目录后重试。",
+        "  pause & exit /b 1",
+        ")",
+        "echo.",
+        "echo  即将停止正在运行的被控端...",
+        "taskkill /f /im LANPush-Agent.exe >nul 2>&1",
+        "timeout /t 2 /nobreak >nul",
+        'if exist "%EXE%.bak" del /f /q "%EXE%.bak"',
+        'move /y "%EXE%" "%EXE%.bak" >nul',
+        'copy /y "%~dp0LANPush-Agent.exe" "%EXE%" >nul',
+        "if errorlevel 1 (",
+        "  echo  [!] 替换失败，正在回滚...",
+        '  move /y "%EXE%.bak" "%EXE%" >nul 2>&1',
+        "  pause & exit /b 1",
+        ")",
+        "echo.",
+        "echo  [OK] 已升级到 v%s，正在重启被控端..." % ver,
+        "echo  旧版本已备份为 LANPush-Agent.exe.bak（机器 ID 仍在 data 目录，不会变）",
+        'start "" "%EXE%"',
+        "timeout /t 3 /nobreak >nul",
+        'del /f /q "%~dp0LANPush-Agent.exe" >nul 2>&1',
+        "echo.",
+        "echo  完成！可以关闭此窗口，回到主控端刷新设备列表。",
+        "pause",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def mark_upgrade_unsupported(aid: str, uid: str, ver: str):
+    """被控端版本过旧：不支持心跳下发升级指令，直接标记为「需人工升级」
+
+    v1.0.3 之前的被控端只解析 heartbeat 的 server/tasks 字段，
+    收到 update 也不会执行，任务会永远停在「等待中 0%」。
+    这里当场判定，避免用户反复等待一个永远不会完成的推送。
+    """
+    with LOCK:
+        UPGRADE_PENDING.pop(aid, None)   # 不再下发无意义的升级指令
+        for u in reversed(UPGRADES):
+            if uid and u.get("id") != uid:
+                continue
+            for r in u.get("rows", []):
+                if r.get("aid") != aid:
+                    continue
+                if r.get("status") in ("done", "rolled_back", "failed"):
+                    return
+                r["status"] = "unsupported"
+                r["pct"] = 0
+                r["msg"] = "被控端 v%s 早于 v%s，不支持远程升级，请用「升级引导包」人工替换一次" % (
+                    ver or "未知", MIN_UPGRADABLE_VER)
+            # 整批都判定完则收尾
+            if all(x.get("status") in ("done", "rolled_back", "failed", "unsupported")
+                   for x in u.get("rows", [])):
+                u["status"] = "done"
+                u["finished"] = time.time()
+            save_upgrades()
+            return
+
+
 def task_recalc(t: dict):
     """根据各被控端回报刷新整体进度与状态"""
     files_total = sum(f.get("size", 0) for f in t.get("files", []))
@@ -485,7 +595,7 @@ def load_upgrades():
         if u.get("status") != "running" or not rel:
             continue
         for r in u.get("rows", []):
-            if r.get("status") in ("done", "rolled_back", "failed"):
+            if r.get("status") in ("done", "rolled_back", "failed", "unsupported"):
                 continue
             aid = str(r.get("aid") or "")
             if aid:
@@ -502,7 +612,7 @@ def apply_upgrade_progress(aid: str, d: dict):
         return
     uid = str(d.get("id") or "")
     status = str(d.get("status") or "")
-    if status not in ("pending", "downloading", "restarting", "done", "rolled_back", "failed"):
+    if status not in ("pending", "downloading", "restarting", "done", "rolled_back", "failed", "unsupported"):
         return
     with LOCK:
         target = None
@@ -526,11 +636,20 @@ def apply_upgrade_progress(aid: str, d: dict):
         if d.get("msg") is not None:
             r["msg"] = str(d["msg"])[:300]
         if status == "done" and d.get("ver"):
-            r["to"] = str(d["ver"])[:16]
-            AGENTS.setdefault(aid, {})["ver"] = str(d["ver"])[:16]
-        if status in ("done", "rolled_back", "failed"):
+            # 被控端回报的是它自身启动时读到的 VERSION，可能与发布包标称版本不同
+            # （例如发布包标 v1.0.4，但 exe 内部写的是 v1.0.3）。
+            # 以设备真实上报的版本为准，且只允许版本前进，绝不回退，
+            # 否则会陷入「升完又变旧 → 再推一次」的循环。
+            newver = str(d["ver"])[:16]
+            r["to"] = newver
+            prev = str(AGENTS.get(aid, {}).get("ver") or "")
+            if ver_lt(newver, prev):
+                newver = prev
+            AGENTS.setdefault(aid, {})["ver"] = newver
+        if status in ("done", "rolled_back", "failed", "unsupported"):
             UPGRADE_PENDING.pop(aid, None)
-            if all(x.get("status") in ("done", "rolled_back", "failed") for x in u.get("rows", [])):
+            if all(x.get("status") in ("done", "rolled_back", "failed", "unsupported")
+                   for x in u.get("rows", [])):
                 u["status"] = "done"
                 u["finished"] = time.time()
         save_upgrades()
@@ -628,6 +747,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.start_upgrade()
             if path == "/api/upgrade/status":
                 return self.upgrade_status()
+            if path == "/api/upgrade/bootstrap":
+                return self.make_bootstrap()
             if path == "/api/distribute":
                 return self.distribute()
             if path == "/api/refresh":
@@ -671,6 +792,13 @@ class Handler(BaseHTTPRequestHandler):
         now = time.time()
         with LOCK:
             a = AGENTS.get(aid) or {}
+            prev_ver = str(a.get("ver") or "")
+            new_ver = str(d.get("ver") or "")[:16]
+            # 版本只进不退：被控端上报的是 exe 内部写死的 VERSION，
+            # 若它低于已完成的升级目标（如发布包标 v1.0.4、exe 内写 v1.0.3），
+            # 直接覆盖会让人误以为「还没升完」而反复重推。
+            if ver_lt(new_ver, prev_ver):
+                new_ver = prev_ver
             a.update(
                 {
                     "id": aid,
@@ -679,11 +807,18 @@ class Handler(BaseHTTPRequestHandler):
                     "last": now,
                     "saveDir": str(d.get("saveDir") or "")[:260],
                     "free": d.get("free") or 0,
-                    "ver": str(d.get("ver") or "")[:16],
+                    "ver": new_ver,
+                    "cap": str(d.get("cap") or "")[:16],
+                    "upgToken": str(d.get("upgToken") or "")[:80],
                 }
             )
             AGENTS[aid] = a
             u = UPGRADE_PENDING.get(aid)
+            # 版本过旧（< v1.0.3）的被控端不解析 update 指令，指令发过去也是石沉大海。
+            # 与其让它永远停在「等待中」，不如当场判定为不支持并给出人工迁移指引。
+            if u and not agent_can_upgrade(a):
+                mark_upgrade_unsupported(aid, u.get("id", ""), str(a.get("ver") or ""))
+                u = None
             update = None
             if u and u.get("version") and u.get("version") != a.get("ver") and release_info():
                 update = {
@@ -691,6 +826,7 @@ class Handler(BaseHTTPRequestHandler):
                     "version": u["version"],
                     "size": int(u.get("size") or 0),
                     "sha256": u.get("sha256", ""),
+                    "token": u.get("token", ""),
                     "url": "http://%s:%d/api/download?release=1" % (ip_to(self.client_address[0]), ACTIVE_PORT),
                 }
             pending = []
@@ -900,16 +1036,31 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "目标版本与已发布升级包不一致"}, 400)
         scope = str(d.get("scope") or "手动选择")[:80]
         uid = "U" + time.strftime("%Y%m%d%H%M%S") + str(int(time.time() * 1000) % 1000).zfill(3)
+        token = uuid.uuid4().hex[:12]
+        old_ones = []
         with LOCK:
             rows = []
             for aid in agents:
                 a = AGENTS.get(aid) or {}
+                aver = str(a.get("ver") or "")
+                # 版本过旧 → 无法远程升级，当场标注并给出人工迁移指引，
+                # 而不是让任务永远停在「等待中 0%」。
+                if not agent_can_upgrade(a):
+                    old_ones.append({"aid": aid, "name": a.get("name", aid), "ver": aver})
+                    rows.append({
+                        "aid": aid, "name": a.get("name", aid), "from": aver,
+                        "to": ver, "status": "unsupported", "pct": 0,
+                        "msg": "被控端 v%s 早于 v%s，不支持远程升级，请用「升级引导包」人工替换一次" % (
+                            aver or "未知", MIN_UPGRADABLE_VER),
+                    })
+                    continue
                 rows.append({
-                    "aid": aid, "name": a.get("name", aid), "from": a.get("ver") or "",
+                    "aid": aid, "name": a.get("name", aid), "from": aver,
                     "to": ver, "status": "pending", "pct": 0, "msg": "",
                 })
                 UPGRADE_PENDING[aid] = {
                     "id": uid, "version": ver, "size": rel["size"], "sha256": rel["sha256"],
+                    "token": token,
                 }
             UPGRADES.insert(0, {
                 "id": uid, "at": time.strftime("%m-%d %H:%M"), "version": ver,
@@ -917,21 +1068,52 @@ class Handler(BaseHTTPRequestHandler):
             })
             del UPGRADES[20:]
             save_upgrades()
-        self._json({"ok": True, "id": uid})
+        self._json({"ok": True, "id": uid, "unsupported": old_ones})
 
     def upgrade_status(self):
         d = self._body()
         apply_upgrade_progress(str(d.get("aid") or ""), d)
         self._json({"ok": True})
 
+    def make_bootstrap(self):
+        """生成「升级引导包」：新版 exe + 一键替换脚本，放入待分发目录
+
+        用途：v1.0.3 之前的被控端不认心跳里的 update 指令，无法被远程升级，
+        必须人工换一次 exe。把引导包通过普通「新建分发」送到设备，
+        双击脚本即可完成替换并重启，data/ 下的机器 ID 不丢失。
+        """
+        rel = release_info()
+        if not rel:
+            return self._json({"error": "请先发布新版 LANPush-Agent.exe"}, 400)
+        ver = rel["version"]
+        try:
+            folder = REPO / ("升级引导包 v%s" % ver)
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(RELEASE_EXE, folder / "LANPush-Agent.exe")
+            script = folder / "升级被控端.bat"
+            script.write_bytes(make_bootstrap_bat(ver).encode("gbk", errors="replace"))
+        except Exception as e:
+            return self._json({"error": "生成引导包失败：%s" % e}, 500)
+        _DIR_CACHE.clear()
+        self._json({"ok": True, "folder": folder.name, "repo": repo_list(),
+                    "msg": "已生成「%s」，请在「新建分发」中把它发给旧版设备，双击 bat 即可升级" % folder.name})
+
     def upgrade_verify(self):
-        """替换助手轮询：新版本是否已上报心跳（不修改设备状态）"""
+        """替换助手轮询：新版本是否已上报心跳（不修改设备状态）
+
+        优先用 upgrade token 判定 —— 新版 exe 的内部 VERSION 可能与发布包标称版本
+        不一致（例如标 v1.0.4、exe 内写 v1.0.3），此时按版本比对会永远失败并误回滚。
+        token 写入被控端 data 目录，重启后仍保留，可准确证明「新的 exe 已跑起来」。
+        """
         q = self._query()
         aid, ver = str(q.get("aid") or ""), str(q.get("ver") or "")
+        token = str(q.get("token") or "")
         with LOCK:
             a = AGENTS.get(aid) or {}
-            ok = bool(a.get("ver") == ver and agent_online(a))
+            online = agent_online(a)
             cur = a.get("ver", "")
+            got_token = str(a.get("upgToken") or "")
+            ok = bool(online and ((token and got_token == token) or (ver and cur == ver)))
         self._json({"ok": ok, "ver": cur})
 
     def download(self):
@@ -1005,6 +1187,8 @@ def state_payload() -> dict:
                     "free": a.get("free"),
                     "freeText": human(a.get("free") or 0),
                     "ver": a.get("ver"),
+                    "canUpgrade": agent_can_upgrade(a),
+                    "cap": a.get("cap"),
                     "ago": int(now - a.get("last", now)),
                 }
             )

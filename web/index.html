@@ -603,7 +603,7 @@ a.side-link { text-decoration: none; }
 .upgrade-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 14px; align-items: start; }
 .release-banner {
   padding: 16px; border-radius: 13px; background: var(--blue-tint);
-  display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start;
 }
 .release-banner .rel-icon {
   width: 44px; height: 44px; border-radius: 12px; background: var(--bg-secondary); color: var(--blue);
@@ -614,11 +614,11 @@ a.side-link { text-decoration: none; }
 .release-banner .rel-icon:hover { background: var(--blue-tint); box-shadow: 0 0 0 1px var(--blue); }
 .release-banner .rel-icon:active { transform: scale(0.94); }
 .release-banner .rel-icon:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.release-banner .rel-main { flex: 1 1 240px; min-width: 0; }
+.release-banner .rel-main { min-width: 0; }
 .release-banner h2 { margin: 0; font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.015em; }
 .release-banner p { margin: 4px 0 0; font-size: 0.8125rem; color: var(--label-secondary); line-height: 1.45; }
-.release-actions { display: flex; flex-direction: column; gap: 6px; min-width: 190px; }
-.release-file-label { font-size: 0.75rem; color: var(--label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+.release-actions { display: flex; flex-direction: column; gap: 6px; width: 210px; max-width: 100%; }
+.release-file-label { font-size: 0.75rem; color: var(--label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #upgradeTargets .row-item { min-height: 54px; padding: 8px 12px; gap: 11px; }
 #upgradeTargets .row-title, #upgradeTargets .row-sub { display: block; }
 #upgradeTargets .row-sub { margin-top: 3px; }
@@ -632,8 +632,14 @@ a.side-link { text-decoration: none; }
 #devs .row-trail { gap: 7px; }
 @keyframes spin-once { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .refresh-spin svg { animation: spin-once 550ms ease; }
-.release-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.release-meta .badge { background: var(--bg-secondary); color: var(--label-secondary); }
+.release-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; min-width: 0; }
+.release-meta .badge { background: var(--bg-secondary); color: var(--label-secondary); max-width: 100%; }
+/* SHA-256 很长，单独一行显示并允许断行，绝不与右侧按钮重叠 */
+.release-meta .sha {
+  font-size: 0.6875rem; color: var(--label-secondary); font-family: var(--mono, ui-monospace, monospace);
+  word-break: break-all; line-height: 1.5; margin-top: 6px; user-select: all;
+}
+.release-meta .sha b { font-weight: 600; color: var(--label); }
 .upgrade-steps { display: grid; gap: 8px; padding: 12px 14px; }
 .upgrade-step { display: flex; gap: 10px; align-items: flex-start; font-size: 0.8125rem; color: var(--label-secondary); line-height: 1.45; }
 .upgrade-step b { color: var(--label); font-weight: 600; }
@@ -1125,9 +1131,16 @@ a.side-link { text-decoration: none; }
                     <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14V4m0 0L5.5 7.5M9 4l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                     推送升级
                   </button>
+                  <button class="secondary-btn" onclick="makeBootstrap()" title="为早于 v1.0.3、不支持远程升级的设备生成一次性人工替换包">
+                    生成升级引导包
+                  </button>
                   <span class="t-foot secondary" id="upgradeSummary">-</span>
                 </div>
                 <div class="cta-note" id="upgradeTip" style="text-align:left"></div>
+                <div class="callout" id="legacyCallout" hidden>
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8 14.5 13H1.5L8 1.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v3.2M8 11.3h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  <span id="legacyText"></span>
+                </div>
               </div>
             </div>
           </div>
@@ -1869,8 +1882,8 @@ function releaseBannerHtml(rel) {
     ? '<div class="rel-main"><h2>当前升级包 · LANPush-Agent v' + esc(rel.version) + '</h2>' +
       '<p>' + esc(rel.notes || "主控端已就绪的新版被控端安装包") + '</p>' +
       '<div class="release-meta"><span class="badge tabular">' + fmt(rel.size) + '</span>' +
-      '<span class="badge tabular">SHA-256 ' + esc(rel.sha256 || "-") + '</span>' +
-      '<span class="badge tabular">发布于 ' + esc(rel.uploadedAt || "-") + '</span></div></div>'
+      '<span class="badge tabular">发布于 ' + esc(rel.uploadedAt || "-") + '</span></div>' +
+      '<div class="sha"><b>SHA-256</b> ' + esc(rel.sha256 || "-") + '</div></div>'
     : '<div class="rel-main"><h2>尚未发布升级包</h2><p>点击左侧上传图标选择新版 LANPush-Agent.exe，填写版本号后点「发布新版本 exe」；主控端将自动计算 SHA-256 并在心跳中下发更新。</p></div>';
   var f = ui.pendingReleaseFile;
   var actions = '<div class="release-actions">' +
@@ -1916,17 +1929,30 @@ function renderUpgrade() {
   var count = ui.upgradeScope === "manual" ? ui.selUpgrade.size : Math.max(1, Math.ceil(targets.length * pct / 100));
   $("upgradeSummary").textContent = rel ? ("目标 v" + rel.version + " · 预计本批推送 " + Math.min(count, targets.length || count) + " / " + targets.length + " 台") : "请先上传并发布升级包";
   $("pushUpgradeBtn").disabled = !rel || !targets.length;
+
+  // 版本过旧的设备无法被远程升级，单独提示，避免用户干等
+  var legacyList = (state.agents || []).filter(function (a) { return a.canUpgrade === false; });
+  var legacyTargets = targets.filter(function (a) { return a.canUpgrade === false; });
+  $("legacyCallout").hidden = !legacyList.length;
+  if (legacyList.length) {
+    $("legacyText").textContent = legacyTargets.length
+      ? ("本批有 " + legacyTargets.length + " 台设备版本低于 v1.0.3，不支持远程升级（推送后显示「版本过低」）。请用「生成升级引导包」通过普通分发给它们替换一次 exe。")
+      : ("有 " + legacyList.length + " 台设备版本低于 v1.0.3，无法被远程升级。请用「生成升级引导包」通过普通分发给它们替换一次 exe。");
+  }
   $("manualUpgradeBox").hidden = ui.upgradeScope !== "manual";
   $("upgradeSelHint").textContent = "已选 " + ui.selUpgrade.size + " 台";
   var tSig = ui.upgradeScope + "|" + ui.selUpgrade.size + "|" + agents.map(function (a) { return a.id + a.ver; }).join(",");
   if (tSig !== sigs.targets) {
     sigs.targets = tSig;
     $("upgradeTargets").innerHTML = agents.map(function (a) {
+      var legacy = a.canUpgrade === false;
       return '<label class="row-item' + (a.online ? "" : " off") + '">' +
         '<input class="check" type="checkbox" data-uid="' + esc(a.id) + '"' + (ui.selUpgrade.has(a.id) ? " checked" : "") + '>' +
         '<span class="row-icon" style="color:var(--label-secondary)">' + ICON_MONITOR + '</span>' +
         '<span class="row-main"><span class="row-title">' + esc(a.name || a.id) + '</span><span class="row-sub tabular">v' + esc(a.ver || "-") + ' · ' + esc(agoText(a.ago)) + '</span></span>' +
-        '<span class="row-trail"><span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span></span></label>';
+        '<span class="row-trail"><span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span>' +
+        (legacy ? '<span class="badge warn" title="该版本早于 v1.0.3，不支持远程升级，需人工替换一次 exe">需人工升级</span>' : '') +
+        '</span></label>';
     }).join("");
     $("upgradeTargets").querySelectorAll("input[data-uid]").forEach(function (inp) {
       inp.onchange = function () {
@@ -1944,8 +1970,10 @@ function renderUpgrade() {
     $("upgradeTaskHint").textContent = ups.length ? (ups.length + " 次推送") : "暂无升级记录";
     $("upgradeTasks").innerHTML = ups.length ? ups.map(function (u) {
       var rows = u.rows.map(function (r) {
-        var st = { pending: "等待中", downloading: "下载中", restarting: "等待重启", done: "已升级", rolled_back: "已回滚", failed: "失败" }[r.status] || r.status;
-        var cls = { done: "done", rolled_back: "partial", failed: "failed", downloading: "running", restarting: "running" }[r.status] || "";
+        var st = { pending: "等待中", downloading: "下载中", restarting: "等待重启", done: "已升级",
+                   rolled_back: "已回滚", failed: "失败", unsupported: "版本过低" }[r.status] || r.status;
+        var cls = { done: "done", rolled_back: "partial", failed: "failed", downloading: "running",
+                    restarting: "running", unsupported: "warn" }[r.status] || "";
         return '<tr><td style="font-weight:600">' + esc(r.name || r.aid) + '</td>' +
           '<td class="tabular secondary">v' + esc(r.from || "-") + ' → v' + esc(u.version) + '</td>' +
           '<td><div class="upgrade-inline"><span class="bar' + (r.status === "done" ? " ok" : (cls === "partial" ? " partial" : (cls === "failed" ? " bad" : ""))) + '"><i style="transform:scaleX(' + ((r.pct || 0) / 100).toFixed(3) + ')"></i></span>' +
@@ -2077,9 +2105,35 @@ function pushUpgrade(targets, ver, scope) {
   post("/api/upgrade", { agents: targets.map(function (a) { return a.id; }), version: ver, scope: scope || "" })
     .then(function (d) {
       if (d.error) return toast(d.error, "bad");
-      toast("已下发升级指令", "ok");
+      var uns = d.unsupported || [];
+      if (uns.length) {
+        toast(uns.length + " 台版本过低无法远程升级，已标记「版本过低」", "bad");
+        $("upgradeTip").textContent = "版本过旧的设备（v" + (uns[0].ver || "?") + " 等）无法远程升级，请用「生成升级引导包」通过普通分发给它们替换一次 exe。";
+      } else {
+        toast("已下发升级指令", "ok");
+      }
       poll();
     }).catch(function () { toast("推送失败，请检查主控端是否支持远程升级", "bad"); });
+}
+function makeBootstrap() {
+  if (!state.release) {
+    toast("请先发布新版 LANPush-Agent.exe", "bad");
+    return;
+  }
+  if (!ui.live) {
+    toast("预览模式：已模拟生成「升级引导包 v" + state.release.version + "」", "ok");
+    return;
+  }
+  $("upgradeTip").textContent = "正在生成升级引导包…";
+  post("/api/upgrade/bootstrap", {})
+    .then(function (d) {
+      if (d.error) { $("upgradeTip").textContent = d.error; toast(d.error, "bad"); return; }
+      state.repo = d.repo || state.repo;
+      sigs.file = "";
+      renderFiles();
+      $("upgradeTip").textContent = d.msg || "已生成升级引导包";
+      toast("已生成升级引导包，请用「新建分发」发送", "ok");
+    }).catch(function () { $("upgradeTip").textContent = "生成失败"; toast("生成升级引导包失败", "bad"); });
 }
 function showUpgradeGuide() {
   showAlert("远程升级原理与风险",

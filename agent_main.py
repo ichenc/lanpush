@@ -24,7 +24,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 APP_NAME = "LANPush 被控端"
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -54,6 +54,7 @@ DATA = BASE / "data"
 DATA.mkdir(exist_ok=True)
 CONFIG_PATH = DATA / "agent_config.json"
 LOG_PATH = DATA / "agent.log"
+UPGRADE_TOKEN_PATH = DATA / "upgrade_token.txt"  # 替换成功后写入，重启后上报给主控端
 
 LOG_LOCK = threading.Lock()
 
@@ -143,6 +144,21 @@ def save_config(cfg: dict):
     try:
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
+def read_upgrade_token() -> str:
+    """读取上次升级成功写入的 token（重启后仍在），用于向主控端证明新版已生效"""
+    try:
+        return UPGRADE_TOKEN_PATH.read_text(encoding="utf-8").strip()[:80]
+    except Exception:
+        return ""
+
+
+def write_upgrade_token(token: str):
+    try:
+        UPGRADE_TOKEN_PATH.write_text(str(token or "")[:80], encoding="utf-8")
     except Exception:
         pass
 
@@ -723,7 +739,7 @@ def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path) -
     folder = DATA / ".update"
     folder.mkdir(parents=True, exist_ok=True)
     helper = folder / "replace.ps1"
-    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer)
+    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
 $ErrorActionPreference = 'Stop'
 $Base = $Base.TrimEnd('/')
 function Report($status, $msg, $ver) {
@@ -755,7 +771,8 @@ for ($i=0; $i -lt 60; $i++) {
   try {
     $v = [uri]::EscapeDataString($Aid)
     $t = [uri]::EscapeDataString($TargetVer)
-    $r = Invoke-RestMethod -Uri ($Base + '/api/upgrade/verify?aid=' + $v + '&ver=' + $t) -Method Get -TimeoutSec 3
+    $k = [uri]::EscapeDataString($Token)
+    $r = Invoke-RestMethod -Uri ($Base + '/api/upgrade/verify?aid=' + $v + '&ver=' + $t + '&token=' + $k) -Method Get -TimeoutSec 3
     if ($r.ok) { $ok = $true; break }
   } catch {}
 }
@@ -791,11 +808,15 @@ def apply_update(base, aid, u):
             UPDATE_STATE["status"] = "restarting"
             UPDATE_STATE["pct"] = 100
             UPDATE_STATE["msg"] = "等待替换并重启"
+        # 预先落盘 token：重启后的新进程会读出来上报，
+        # 主控端据此确认「确实换成了新 exe」，而不是靠版本号字符串比对。
+        write_upgrade_token(str(u.get("token") or uid))
         log("已拉起替换助手，准备重启为 v%s" % ver)
         flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         subprocess.Popen(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
-             str(os.getpid()), str(exe), str(new), str(bak), base, aid, uid, ver],
+             str(os.getpid()), str(exe), str(new), str(bak), base, aid, uid, ver,
+             str(u.get("token") or uid)],
             creationflags=flags, close_fds=True,
         )
         time.sleep(0.3)
@@ -875,7 +896,8 @@ def main():
                 upg = dict(UPDATE_STATE) if UPDATE_STATE else None
             resp = post_json(
                 base.rstrip("/") + "/api/sync",
-                {"id": aid, "name": cfg["name"], "saveDir": cfg["saveDir"], "free": free, "ver": VERSION, "upg": upg},
+                {"id": aid, "name": cfg["name"], "saveDir": cfg["saveDir"], "free": free,
+                 "ver": VERSION, "upg": upg, "cap": "upg", "upgToken": read_upgrade_token()},
                 timeout=15,
             )
             server_url = resp.get("server") or base
