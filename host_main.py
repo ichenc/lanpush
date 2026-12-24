@@ -5,6 +5,7 @@ LANPush 主控端
 - 管理被控端在线状态、文件仓库、分发任务
 - 通过 HTTP Range 支持断点续传，UDP 广播供被控端自动发现
 """
+import hashlib
 import json
 import os
 import re
@@ -20,12 +21,13 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
 CHUNK = 1024 * 1024
 AGENT_ONLINE_SECONDS = 15
+LOW_DISK_BYTES = 10 * 1024 * 1024 * 1024  # 被控端可用空间告警阈值
 
 # 实际监听端口（可能被顺延），广播和接口一律用它
 ACTIVE_PORT = 8080
@@ -44,6 +46,9 @@ DATA.mkdir(exist_ok=True)
 CONFIG_PATH = DATA / "host_config.json"
 HISTORY_PATH = DATA / "history.json"   # 传输历史：按电脑分组展示，长期保留
 HISTORY_LIMIT = 800                    # 最多保留的记录条数
+RELEASE_PATH = DATA / "release.json"   # 已发布的新版被控端信息（版本 / SHA-256 / 大小）
+RELEASE_EXE = DATA / "LANPush-Agent.exe"  # 新版被控端安装包
+UPGRADE_PATH = DATA / "upgrades.json"  # 远程升级任务记录，长期保留
 
 DEFAULT_CONFIG = {
     "port": 8080,
@@ -242,6 +247,9 @@ TASKS = {}        # tid -> task —— 仅本次运行有效，不落盘（重�
 TASK_ORDER = []
 HISTORY = []      # 传输历史记录，落盘到 history.json，长期保留
 HISTORY_INDEX = {}  # (tid, aid, file) -> 记录，避免心跳重复上报产生重复条目
+RELEASE = load_json(RELEASE_PATH, None)  # dict or None：{version, size, sha256, uploadedAt, notes}
+UPGRADES = load_json(UPGRADE_PATH, [])   # 远程升级任务记录（最新在前）
+UPGRADE_PENDING = {}  # aid -> 待下发升级指令，心跳时随 /api/sync 返回
 
 
 def hist_key(r):
@@ -399,6 +407,11 @@ def next_tid() -> str:
     return "T" + time.strftime("%Y%m%d%H%M%S") + str(int(time.time() * 1000) % 1000).zfill(3)
 
 
+def bump_patch(ver: str) -> str:
+    m = re.match(r"^(\d+\.\d+\.)(\d+)$", ver or "")
+    return (m.group(1) + str(int(m.group(2)) + 1)) if m else "1.0.3"
+
+
 def task_recalc(t: dict):
     """根据各被控端回报刷新整体进度与状态"""
     files_total = sum(f.get("size", 0) for f in t.get("files", []))
@@ -420,6 +433,106 @@ def task_recalc(t: dict):
         t["status"] = "cancelled"
     else:
         t["status"] = "running"
+
+
+# ---------------------------------------------------------------- F16 / F19
+def stats_payload() -> dict:
+    """在线率与最后在线统计（F16）"""
+    with LOCK:
+        agents = list(AGENTS.values())
+    now = time.time()
+    online = [a for a in agents if agent_online(a)]
+    offline = [a for a in agents if not agent_online(a)]
+    last_ago = None
+    if agents:
+        last_ago = int(max(0, now - max(a.get("last", now) for a in agents)))
+    oldest = max(offline, key=lambda a: now - a.get("last", 0), default=None)
+    low_disk = sum(1 for a in agents if 0 < (a.get("free") or 0) < LOW_DISK_BYTES)
+    return {
+        "total": len(agents),
+        "online": len(online),
+        "offline": len(offline),
+        "rate": round(len(online) / len(agents) * 100) if agents else 0,
+        "lastAgo": last_ago,
+        "oldestOffline": oldest.get("name") if oldest else "",
+        "oldestOfflineAgo": int(now - oldest.get("last", now)) if oldest else None,
+        "lowDisk": low_disk,
+    }
+
+
+def release_info():
+    """已发布升级包信息；exe 被手工删掉时视为未发布"""
+    if not RELEASE or not RELEASE_EXE.is_file():
+        return None
+    r = dict(RELEASE)
+    r["size"] = RELEASE_EXE.stat().st_size
+    return r
+
+
+def save_upgrades():
+    save_json(UPGRADE_PATH, UPGRADES[-20:])
+
+
+def load_upgrades():
+    """启动时恢复未完成的升级指令，保证主控重启后离线设备上线仍能补发"""
+    global UPGRADES, UPGRADE_PENDING
+    data = load_json(UPGRADE_PATH, [])
+    UPGRADES = data if isinstance(data, list) else []
+    UPGRADE_PENDING.clear()
+    rel = release_info()
+    for u in reversed(UPGRADES):
+        if u.get("status") != "running" or not rel:
+            continue
+        for r in u.get("rows", []):
+            if r.get("status") in ("done", "rolled_back", "failed"):
+                continue
+            aid = str(r.get("aid") or "")
+            if aid:
+                UPGRADE_PENDING[aid] = {
+                    "id": u.get("id", ""), "version": u.get("version", ""),
+                    "size": rel.get("size", 0), "sha256": rel.get("sha256", ""),
+                }
+        break  # 只恢复最近一次进行中的升级批次
+
+
+def apply_upgrade_progress(aid: str, d: dict):
+    """被控端或替换助手回报升级状态"""
+    if not aid:
+        return
+    uid = str(d.get("id") or "")
+    status = str(d.get("status") or "")
+    if status not in ("pending", "downloading", "restarting", "done", "rolled_back", "failed"):
+        return
+    with LOCK:
+        target = None
+        for u in reversed(UPGRADES):
+            if uid and u.get("id") != uid:
+                continue
+            for r in u.get("rows", []):
+                if r.get("aid") == aid:
+                    target = (u, r)
+                    break
+            if target:
+                break
+        if not target:
+            return
+        u, r = target
+        r["status"] = status
+        if d.get("pct") is not None:
+            r["pct"] = max(0, min(100, int(d.get("pct") or 0)))
+        if status in ("done", "rolled_back"):
+            r["pct"] = 100
+        if d.get("msg") is not None:
+            r["msg"] = str(d["msg"])[:300]
+        if status == "done" and d.get("ver"):
+            r["to"] = str(d["ver"])[:16]
+            AGENTS.setdefault(aid, {})["ver"] = str(d["ver"])[:16]
+        if status in ("done", "rolled_back", "failed"):
+            UPGRADE_PENDING.pop(aid, None)
+            if all(x.get("status") in ("done", "rolled_back", "failed") for x in u.get("rows", [])):
+                u["status"] = "done"
+                u["finished"] = time.time()
+        save_upgrades()
 
 
 # ---------------------------------------------------------------- HTTP
@@ -492,6 +605,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(state_payload())
             if path == "/api/download":
                 return self.download()
+            if path == "/api/upgrade/verify":
+                return self.upgrade_verify()
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as e:
@@ -504,6 +619,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/upload":
                 return self.upload()
+            if path == "/api/release/upload":
+                return self.upload_release()
+            if path == "/api/upgrade":
+                return self.start_upgrade()
+            if path == "/api/upgrade/status":
+                return self.upgrade_status()
             if path == "/api/distribute":
                 return self.distribute()
             if path == "/api/refresh":
@@ -559,6 +680,16 @@ class Handler(BaseHTTPRequestHandler):
                 }
             )
             AGENTS[aid] = a
+            u = UPGRADE_PENDING.get(aid)
+            update = None
+            if u and u.get("version") and u.get("version") != a.get("ver") and release_info():
+                update = {
+                    "id": u.get("id", ""),
+                    "version": u["version"],
+                    "size": int(u.get("size") or 0),
+                    "sha256": u.get("sha256", ""),
+                    "url": "http://%s:%d/api/download?release=1" % (ip_to(self.client_address[0]), ACTIVE_PORT),
+                }
             pending = []
             for tid in TASK_ORDER:
                 t = TASKS.get(tid)
@@ -579,7 +710,12 @@ class Handler(BaseHTTPRequestHandler):
                         ],
                     }
                 )
-        self._json({"ok": True, "tasks": pending, "server": "http://%s:%d" % (ip_to(self.client_address[0]), ACTIVE_PORT)})
+        if isinstance(d.get("upg"), dict):
+            apply_upgrade_progress(aid, d["upg"])
+        self._json({
+            "ok": True, "tasks": pending, "update": update,
+            "server": "http://%s:%d" % (ip_to(self.client_address[0]), ACTIVE_PORT),
+        })
 
     def progress(self):
         d = self._body()
@@ -705,25 +841,120 @@ class Handler(BaseHTTPRequestHandler):
         os.replace(tmp, target)
         self._json({"ok": True, "name": target.name, "size": got, "repo": repo_list()})
 
+    def upload_release(self):
+        """发布新版 LANPush-Agent.exe，自动计算 SHA-256 供被控端校验（F19）"""
+        global RELEASE
+        q = self._query()
+        try:
+            total = int(self.headers.get("Content-Length") or 0)
+        except Exception:
+            total = 0
+        if total <= 0 or total > 512 * 1024 * 1024:
+            return self._json({"error": "升级包为空或超过 512 MB"}, 400)
+        tmp = DATA / ".release.uploading"
+        sha = hashlib.sha256()
+        got = 0
+        with open(tmp, "wb") as f:
+            while got < total:
+                chunk = self.rfile.read(min(CHUNK, total - got))
+                if not chunk:
+                    break
+                f.write(chunk)
+                sha.update(chunk)
+                got += len(chunk)
+        if got != total:
+            try:
+                tmp.unlink()
+            except Exception:
+                pass
+            return self._json({"error": "上传中断"}, 400)
+        ver = str(q.get("version") or "").strip()[:16]
+        if not re.match(r"^\d+(\.\d+){1,3}$", ver):
+            m = re.search(r"(\d+\.\d+(?:\.\d+){1,2})", str(q.get("filename") or ""))
+            ver = m.group(1) if m else bump_patch(VERSION)
+        os.replace(tmp, RELEASE_EXE)
+        RELEASE = {
+            "version": ver,
+            "size": got,
+            "sha256": sha.hexdigest(),
+            "uploadedAt": time.strftime("%Y-%m-%d %H:%M"),
+            "notes": str(q.get("notes") or "")[:300],
+        }
+        save_json(RELEASE_PATH, RELEASE)
+        self._json({"ok": True, "release": release_info()})
+
+    def start_upgrade(self):
+        """创建远程升级批次，写入心跳待下发队列（F19）"""
+        d = self._body()
+        rel = release_info()
+        if not rel:
+            return self._json({"error": "请先发布新版 LANPush-Agent.exe"}, 400)
+        agents = [str(x) for x in (d.get("agents") or [])]
+        if not agents:
+            return self._json({"error": "请先选择要升级的设备"}, 400)
+        ver = str(d.get("version") or rel["version"])[:16]
+        if ver != rel["version"]:
+            return self._json({"error": "目标版本与已发布升级包不一致"}, 400)
+        scope = str(d.get("scope") or "手动选择")[:80]
+        uid = "U" + time.strftime("%Y%m%d%H%M%S") + str(int(time.time() * 1000) % 1000).zfill(3)
+        with LOCK:
+            rows = []
+            for aid in agents:
+                a = AGENTS.get(aid) or {}
+                rows.append({
+                    "aid": aid, "name": a.get("name", aid), "from": a.get("ver") or "",
+                    "to": ver, "status": "pending", "pct": 0, "msg": "",
+                })
+                UPGRADE_PENDING[aid] = {
+                    "id": uid, "version": ver, "size": rel["size"], "sha256": rel["sha256"],
+                }
+            UPGRADES.insert(0, {
+                "id": uid, "at": time.strftime("%m-%d %H:%M"), "version": ver,
+                "scope": scope, "status": "running", "rows": rows,
+            })
+            del UPGRADES[20:]
+            save_upgrades()
+        self._json({"ok": True, "id": uid})
+
+    def upgrade_status(self):
+        d = self._body()
+        apply_upgrade_progress(str(d.get("aid") or ""), d)
+        self._json({"ok": True})
+
+    def upgrade_verify(self):
+        """替换助手轮询：新版本是否已上报心跳（不修改设备状态）"""
+        q = self._query()
+        aid, ver = str(q.get("aid") or ""), str(q.get("ver") or "")
+        with LOCK:
+            a = AGENTS.get(aid) or {}
+            ok = bool(a.get("ver") == ver and agent_online(a))
+            cur = a.get("ver", "")
+        self._json({"ok": ok, "ver": cur})
+
     def download(self):
         q = self._query()
-        tid, idx = q.get("task", ""), q.get("i", "")
-        with LOCK:
-            t = TASKS.get(tid)
-            if not t:
-                return self._json({"error": "no task"}, 404)
+        if q.get("release") == "1":
+            if not release_info():
+                return self._json({"error": "no release"}, 404)
+            path = RELEASE_EXE
+        else:
+            tid, idx = q.get("task", ""), q.get("i", "")
+            with LOCK:
+                t = TASKS.get(tid)
+                if not t:
+                    return self._json({"error": "no task"}, 404)
+                try:
+                    f = t["files"][int(idx)]
+                except Exception:
+                    return self._json({"error": "no file"}, 404)
+            rel = str(f.get("rel") or f.get("name") or "")
+            if not rel or ".." in rel.replace("\\", "/").split("/"):
+                return self._json({"error": "bad path"}, 400)
+            path = (REPO / rel.replace("\\", "/")).resolve()
             try:
-                f = t["files"][int(idx)]
+                path.relative_to(REPO.resolve())
             except Exception:
-                return self._json({"error": "no file"}, 404)
-        rel = str(f.get("rel") or f.get("name") or "")
-        if not rel or ".." in rel.replace("\\", "/").split("/"):
-            return self._json({"error": "bad path"}, 400)
-        path = (REPO / rel.replace("\\", "/")).resolve()
-        try:
-            path.relative_to(REPO.resolve())
-        except Exception:
-            return self._json({"error": "bad path"}, 403)
+                return self._json({"error": "bad path"}, 403)
         if not path.is_file():
             return self._json({"error": "file missing"}, 404)
         size = path.stat().st_size
@@ -799,6 +1030,9 @@ def state_payload() -> dict:
         "tasks": tasks,
         "history": history,
         "defaultDir": str(CFG.get("defaultDir") or ""),
+        "stats": stats_payload(),
+        "release": release_info(),
+        "upgrades": UPGRADES[:20],
     }
 
 
@@ -817,6 +1051,7 @@ def html_page() -> str:
 def main():
     global ACTIVE_PORT
     load_history()
+    load_upgrades()
     port = int(CFG.get("port") or 8080)
     for attempt in range(12):
         try:

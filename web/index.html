@@ -1,317 +1,1192 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="auto">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LANPush 局域网文件分发</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>LANPush — 局域网文件分发</title>
 <link rel="icon" type="image/x-icon" href="/logo.png">
 <link rel="apple-touch-icon" href="/logo.png">
 <style>
-  * { box-sizing: border-box; }
-  :root {
-    --bg: #f4f6f8;
-    --card: #ffffff;
-    --line: #e4e7ec;
-    --text: #101828;
-    --muted: #667085;
-    --accent: #1d6ff2;
-    --accent-soft: #eaf1fe;
-    --ok: #0f9d58;
-    --warn: #d98207;
-    --bad: #d92d20;
-  }
-  html, body { height: 100%; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-    -webkit-font-smoothing: antialiased; overflow-x: hidden;
-  }
-  button, input, select { font: inherit; color: inherit; }
-  button { cursor: pointer; }
+/* ==========================================================================
+   LANPush · Apple HIG 设计系统
+   语义色 / Dynamic Type / Liquid Glass（仅功能层）/ 流体动效 / 无障碍
+   ========================================================================== */
+:root {
+  --font-scale: 1;
+  --blue: #007AFF;
+  --blue-press: #0062CC;
+  --blue-tint: rgba(0, 122, 255, 0.10);
+  --green: #34C759;
+  --green-text: #1E7D3A;
+  --green-tint: rgba(52, 199, 89, 0.12);
+  --orange: #FF9500;
+  --orange-text: #A85400;
+  --orange-tint: rgba(255, 149, 0, 0.12);
+  --red: #FF3B30;
+  --red-text: #C61B14;
+  --red-tint: rgba(255, 59, 48, 0.10);
+  --purple: #AF52DE;
+  --purple-tint: rgba(175, 82, 222, 0.12);
+  --gray: #8E8E93;
 
-  /* ---------- 顶栏 ---------- */
-  header {
-    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; row-gap: 8px;
-    padding: 12px 18px; background: #fff; border-bottom: 1px solid var(--line);
-    position: sticky; top: 0; z-index: 20;
+  --bg-primary: #F2F2F7;
+  --bg-secondary: #FFFFFF;
+  --bg-tertiary: #F9F9FB;
+  --bg-fill: rgba(118, 118, 128, 0.08);
+  --bg-fill-strong: rgba(118, 118, 128, 0.14);
+  --label: #1C1C1E;
+  --label-secondary: #636366;
+  --label-tertiary: #8A8A8E;
+  --separator: rgba(60, 60, 67, 0.13);
+  --separator-strong: rgba(60, 60, 67, 0.22);
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-sidebar: rgba(249, 249, 251, 0.78);
+  --glass-highlight: rgba(255, 255, 255, 0.65);
+  --glass-shadow: 0 1px 0 rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.06);
+  --sheet-bg: rgba(255, 255, 255, 0.88);
+  --track: rgba(118, 118, 128, 0.18);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --blue: #0A84FF;
+    --blue-press: #0070E0;
+    --blue-tint: rgba(10, 132, 255, 0.18);
+    --green: #30D158;
+    --green-text: #30D158;
+    --green-tint: rgba(48, 209, 88, 0.16);
+    --orange: #FF9F0A;
+    --orange-text: #FF9F0A;
+    --orange-tint: rgba(255, 159, 10, 0.16);
+    --red: #FF453A;
+    --red-text: #FF6961;
+    --red-tint: rgba(255, 69, 58, 0.16);
+    --purple: #BF5AF2;
+    --purple-tint: rgba(191, 90, 242, 0.18);
+    --gray: #8E8E93;
+    --bg-primary: #000000;
+    --bg-secondary: #1C1C1E;
+    --bg-tertiary: #2C2C2E;
+    --bg-fill: rgba(118, 118, 128, 0.20);
+    --bg-fill-strong: rgba(118, 118, 128, 0.30);
+    --label: #FFFFFF;
+    --label-secondary: #A1A1A6;
+    --label-tertiary: #8E8E93;
+    --separator: rgba(84, 84, 88, 0.48);
+    --separator-strong: rgba(84, 84, 88, 0.70);
+    --glass-bg: rgba(30, 30, 32, 0.72);
+    --glass-sidebar: rgba(28, 28, 30, 0.80);
+    --glass-highlight: rgba(255, 255, 255, 0.14);
+    --glass-shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 8px 28px rgba(0, 0, 0, 0.36);
+    --sheet-bg: rgba(44, 44, 46, 0.90);
+    --track: rgba(118, 118, 128, 0.32);
+    color-scheme: dark;
   }
-  .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 15px; letter-spacing: .2px; white-space: nowrap; flex: 0 0 auto; }
-  .logo {
-    width: 28px; height: 28px; border-radius: 7px; flex: 0 0 auto;
-    display: block;
-  }
-  .addr {
-    display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%;
-    background: #f8fafc; border: 1px solid var(--line); border-radius: 8px;
-    padding: 4px 4px 4px 11px; color: var(--muted); font-size: 12.5px; white-space: nowrap;
-  }
-  .addr b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
-  .ghost {
-    border: 1px solid var(--line); background: #fff; border-radius: 6px;
-    padding: 3px 9px; font-size: 12px; color: var(--muted); white-space: nowrap; flex: 0 0 auto;
-  }
-  .ghost:hover { border-color: #c7cdd6; color: var(--text); }
-  .spacer { flex: 1 1 auto; }
-  .online {
-    display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted);
-    white-space: nowrap; flex: 0 0 auto;
-  }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #c9cfd8; }
-  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(15,157,88,.14); }
+}
+:root[data-theme="dark"] {
+  --blue: #0A84FF;
+  --blue-press: #0070E0;
+  --blue-tint: rgba(10, 132, 255, 0.18);
+  --green: #30D158;
+  --green-text: #30D158;
+  --green-tint: rgba(48, 209, 88, 0.16);
+  --orange: #FF9F0A;
+  --orange-text: #FF9F0A;
+  --orange-tint: rgba(255, 159, 10, 0.16);
+  --red: #FF453A;
+  --red-text: #FF6961;
+  --red-tint: rgba(255, 69, 58, 0.16);
+  --purple: #BF5AF2;
+  --purple-tint: rgba(191, 90, 242, 0.18);
+  --gray: #8E8E93;
+  --bg-primary: #000000;
+  --bg-secondary: #1C1C1E;
+  --bg-tertiary: #2C2C2E;
+  --bg-fill: rgba(118, 118, 128, 0.20);
+  --bg-fill-strong: rgba(118, 118, 128, 0.30);
+  --label: #FFFFFF;
+  --label-secondary: #A1A1A6;
+  --label-tertiary: #8E8E93;
+  --separator: rgba(84, 84, 88, 0.48);
+  --separator-strong: rgba(84, 84, 88, 0.70);
+  --glass-bg: rgba(30, 30, 32, 0.72);
+  --glass-sidebar: rgba(28, 28, 30, 0.80);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 8px 28px rgba(0, 0, 0, 0.36);
+  --sheet-bg: rgba(44, 44, 46, 0.90);
+  --track: rgba(118, 118, 128, 0.32);
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
 
-  /* ---------- 布局 ---------- */
-  main {
-    display: grid; grid-template-columns: minmax(0, 372px) minmax(0, 1fr);
-    gap: 14px; padding: 14px 18px 28px; align-items: start;
-    max-width: 1680px; margin: 0 auto;
-  }
-  @media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 11px;
-    overflow: hidden;
-  }
-  .card + .card { margin-top: 14px; }
-  .card-h {
-    display: flex; align-items: center; gap: 8px;
-    padding: 11px 14px; border-bottom: 1px solid var(--line);
-    font-size: 13px; font-weight: 620;
-  }
-  .card-h .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
-  .card-b { padding: 12px 14px; }
-  .card-h .mini { margin-left: auto; display: flex; gap: 6px; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { font-size: calc(16px * var(--font-scale)); -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; height: 100dvh; display: flex; flex-direction: column;
+  background: var(--bg-primary); color: var(--label);
+  font: 1.0625rem/1.294 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; border: 0; background: none; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.tabular { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* ---------- 文件区 ---------- */
-  .drop {
-    border: 1.5px dashed #cfd6e0; border-radius: 9px; padding: 16px 12px;
-    text-align: center; color: var(--muted); font-size: 12.5px; background: #fbfcfe;
-    transition: .15s; cursor: pointer;
-  }
-  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-  .drop strong { display: block; color: var(--text); font-size: 13px; font-weight: 600; margin-bottom: 3px; }
-  .drop.over strong { color: var(--accent); }
-  .filelist { margin-top: 10px; max-height: 236px; overflow: auto; }
-  .fitem {
-    display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 7px;
-    font-size: 13px; cursor: pointer;
-  }
-  .fitem:hover { background: #f6f8fb; }
-  .fitem input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
-  .fname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fitem.isdir .fname { font-weight: 600; }
-  .fi { flex: 0 0 auto; display: block; }
-  .fsize { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .empty { color: #98a2b3; font-size: 12.5px; text-align: center; padding: 14px 0; }
+/* ---------- 排版层级（Dynamic Type 默认显示档） ---------- */
+.t-large { font-size: 2.125rem; line-height: 1.206; font-weight: 700; letter-spacing: -0.025em; }
+.t-title2 { font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; }
+.t-head { font-size: 1.0625rem; line-height: 1.294; font-weight: 600; }
+.t-body { font-size: 1.0625rem; line-height: 1.294; font-weight: 400; }
+.t-sub { font-size: 0.9375rem; line-height: 1.333; font-weight: 400; }
+.t-foot { font-size: 0.8125rem; line-height: 1.385; font-weight: 400; }
+.t-cap { font-size: 0.75rem; line-height: 1.333; font-weight: 400; }
+.secondary { color: var(--label-secondary); }
+.tertiary { color: var(--label-tertiary); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* ---------- 设置 ---------- */
-  .field { margin-bottom: 11px; }
-  .field:last-child { margin-bottom: 0; }
-  .field label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 5px; }
-  .field input[type=text] {
-    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px;
-    background: #fff; font-size: 13px; font-variant-numeric: tabular-nums;
-  }
-  .field input[type=text]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(29,111,242,.1); }
-  .field input::placeholder { color: #a7b0bd; }
-  .switches { display: flex; gap: 16px; flex-wrap: wrap; padding-top: 2px; }
-  .sw { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-  .sw input { accent-color: var(--accent); width: 15px; height: 15px; }
+/* ---------- 功能层：Liquid Glass ---------- */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
 
-  .primary {
-    width: 100%; margin-top: 12px; padding: 10px; border: 0; border-radius: 8px;
-    background: var(--accent); color: #fff; font-size: 14px; font-weight: 620;
-    transition: .15s;
-  }
-  .primary:hover:not(:disabled) { background: #155fd6; }
-  .primary:disabled { background: #cdd6e4; cursor: not-allowed; }
-  .tip { margin-top: 8px; font-size: 12px; color: var(--muted); text-align: center; min-height: 16px; }
-  .tip.bad { color: var(--bad); }
-  .tip.ok { color: var(--ok); }
+/* 工具栏 */
+.toolbar {
+  height: 56px; flex: 0 0 56px; display: flex; align-items: center; gap: 12px;
+  padding: 0 18px; border-bottom: 1px solid var(--separator);
+  position: relative; z-index: 40;
+}
+.brand { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.app-icon {
+  width: 32px; height: 32px; border-radius: 9px; display: block;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-name { font-size: 1rem; font-weight: 700; letter-spacing: -0.015em; }
+.brand-sub { font-size: 0.75rem; color: var(--label-secondary); }
+.tool-sep { width: 1px; height: 24px; background: var(--separator-strong); flex: 0 0 auto; }
+.addr {
+  display: flex; align-items: center; gap: 7px; height: 34px; min-width: 0; max-width: 320px;
+  padding: 0 4px 0 11px; border-radius: 10px; background: var(--bg-fill);
+  font-size: 0.8125rem; color: var(--label-secondary);
+}
+.addr b { color: var(--label); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn {
+  width: 42px; height: 42px; border-radius: 11px; display: inline-flex;
+  align-items: center; justify-content: center; flex: 0 0 auto; color: var(--label);
+  transition: background 140ms ease, transform 100ms ease-out;
+}
+.icon-btn:hover { background: var(--bg-fill); }
+.icon-btn:active, .pressable:active { transform: scale(0.97); }
+.icon-btn.sm { width: 34px; height: 34px; border-radius: 9px; }
+.spacer { flex: 1 1 auto; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px;
+  border-radius: 999px; background: var(--bg-fill); font-size: 0.8125rem;
+  font-weight: 500; color: var(--label-secondary); white-space: nowrap;
+}
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gray); flex: 0 0 auto; }
+.status-dot.on { background: var(--green); box-shadow: 0 0 0 3px var(--green-tint); }
+.preview-pill {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 10px;
+  border-radius: 999px; background: var(--orange-tint); color: var(--orange-text);
+  font-size: 0.75rem; font-weight: 600; white-space: nowrap;
+}
+.menu-anchor { position: relative; }
+.popover {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; min-width: 236px;
+  padding: 6px; border-radius: 14px; background: var(--sheet-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--separator);
+  transform-origin: top right;
+  animation: pop-in 240ms var(--ease-spring) both;
+}
+@keyframes pop-in { from { opacity: 0; transform: scale(0.92) translateY(-6px); } to { opacity: 1; transform: none; } }
+.menu-item {
+  width: 100%; min-height: 40px; padding: 0 12px; border-radius: 9px;
+  display: flex; align-items: center; gap: 10px; text-align: left; font-size: 0.9375rem;
+  transition: background 120ms ease, transform 100ms ease-out;
+}
+.menu-item:hover { background: var(--bg-fill); }
+.menu-item:active { transform: scale(0.98); }
+.menu-item.danger { color: var(--red-text); }
+.menu-sep { height: 1px; background: var(--separator); margin: 5px 8px; }
 
-  /* ---------- 设备 ---------- */
-  .devlist { max-height: 320px; overflow: auto; }
-  .dev {
-    display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px;
-    cursor: pointer; font-size: 13px;
-  }
-  .dev:hover { background: #f6f8fb; }
-  .dev input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
-  .dev .nm { font-weight: 550; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dev .meta { margin-left: auto; display: flex; gap: 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
-  .dev.off { opacity: .5; }
-  .tag { font-size: 11px; padding: 1px 6px; border-radius: 20px; background: #f2f4f7; color: var(--muted); }
-  .tag.on { background: #e8f7ef; color: var(--ok); }
+/* ---------- 主体框架（窄屏自适应：侧边栏 ↔ 标签栏） ---------- */
+.shell { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+.sidebar {
+  min-height: 0; overflow-y: auto; padding: 14px 10px 12px;
+  border-right: 1px solid var(--separator);
+  background: var(--glass-sidebar);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset -1px 0 0 var(--glass-highlight);
+  display: flex; flex-direction: column; gap: 16px;
+}
+.side-group-label { padding: 0 12px; margin-bottom: 4px; font-size: 0.75rem; font-weight: 600; color: var(--label-tertiary); letter-spacing: 0.02em; }
+.nav-btn {
+  width: 100%; min-height: 42px; padding: 0 11px; border-radius: 10px;
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  font-size: 0.9375rem; font-weight: 500; color: var(--label);
+  transition: background 140ms ease, transform 100ms ease-out;
+}
+.nav-btn + .nav-btn { margin-top: 2px; }
+.nav-btn:hover { background: var(--bg-fill); }
+.nav-btn:active { transform: scale(0.98); }
+.nav-btn[aria-selected="true"] { background: var(--blue); color: #fff; font-weight: 600; }
+.nav-btn svg { flex: 0 0 auto; }
+.nav-count { margin-left: auto; font-size: 0.75rem; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--bg-fill-strong); color: var(--label-secondary); }
+.nav-btn[aria-selected="true"] .nav-count { background: rgba(255,255,255,0.22); color: #fff; }
+.nav-count.warn { background: var(--orange-tint); color: var(--orange-text); }
+.nav-btn[aria-selected="true"] .nav-count.warn { background: rgba(255,255,255,0.22); color: #fff; }
+.sidebar-foot { margin-top: auto; padding: 10px 6px 2px; border-top: 1px solid var(--separator); }
+.host-card { padding: 10px; border-radius: 11px; background: var(--bg-fill); }
+.host-row { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--label-secondary); }
+.host-row + .host-row { margin-top: 5px; }
+.host-row b { color: var(--label); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-link {
+  width: 100%; min-height: 36px; margin-top: 6px; padding: 0 10px; border-radius: 9px;
+  display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; font-weight: 500; color: var(--blue);
+  transition: background 120ms ease;
+}
+.side-link:hover { background: var(--blue-tint); }
 
-  /* ---------- 进度 ---------- */
-  .task { border-top: 1px solid var(--line); }
-  .task:first-child { border-top: 0; }
-  .task-h {
-    display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: #fbfcfe;
-    font-size: 12.5px; color: var(--muted); flex-wrap: wrap;
-  }
-  .task-h .ttl { font-weight: 600; color: var(--text); font-size: 13px; }
-  .task-h .paths { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%; }
-  .pill { font-size: 11px; padding: 1px 7px; border-radius: 20px; }
-  .pill.running { background: var(--accent-soft); color: var(--accent); }
-  .pill.done { background: #e8f7ef; color: var(--ok); }
-  .pill.partial { background: #fdf3e3; color: var(--warn); }
-  .pill.failed, .pill.cancelled { background: #fdeceb; color: var(--bad); }
-  .rows { padding: 4px 14px 12px; }
-  .row { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 12.5px; }
-  .row .rn { width: 168px; flex: 0 0 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bar { flex: 1; height: 7px; background: #eef1f5; border-radius: 5px; overflow: hidden; position: relative; }
-  .bar > i { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 5px; transition: width .45s ease; }
-  .bar.ok > i { background: var(--ok); }
-  .bar.bad > i { background: var(--bad); }
-  .row .rs { width: 128px; flex: 0 0 128px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .row .rs.err { color: var(--bad); }
-  .row .rs.ok { color: var(--ok); }
-  .up { font-size: 12px; color: var(--muted); padding: 6px 0 0; }
-  .spin { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite; }
-  @keyframes pulse { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+.content { min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 18px 22px 36px; }
+.content-inner { max-width: 1340px; margin: 0 auto; height: 100%; }
+.view { display: none; animation: view-in 240ms var(--ease-spring) both; }
+.view.active { display: block; }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.view-head { margin-bottom: 14px; display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.view-head h1 { margin: 0; }
+.view-head .sub { margin: 3px 0 0; font-size: 0.875rem; color: var(--label-secondary); }
+.view-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tabbar { display: none; }
 
-  /* ---------- 分发历史（按电脑分组） ---------- */
-  .history-intro { padding: 9px 14px 0; color: var(--muted); font-size: 12px; }
-  .hgroup { margin: 10px 12px; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-  .hgroup:last-child { margin-bottom: 12px; }
-  .hg-head {
-    display: flex; align-items: center; gap: 7px; padding: 8px 11px;
-    background: #f1f4f8; border-bottom: 1px solid var(--line);
-    font-size: 13px; font-weight: 620;
-  }
-  .hg-head .pcmodel { width: 17px; height: 17px; flex: 0 0 auto; }
-  .hg-head .hname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hg-head .tag.on { background: #e8f7ef; color: var(--ok); }
-  .hg-head .toggle { margin-left: auto; }
-  .hg-body { background: #fff; }
-  .hg-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
-  .hg-table .tcol { width: 152px; }
-  .hg-table .rcol { width: 72px; }
-  .hg-table th {
-    text-align: left; font-weight: 500; color: var(--muted);
-    padding: 7px 11px; border-bottom: 1px solid var(--line); white-space: nowrap;
-  }
-  .hg-table td { padding: 7px 11px; border-bottom: 1px solid #f1f3f6; }
-  .hg-table tr:last-child td { border-bottom: 0; }
-  .hg-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hg-time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .hg-result { white-space: nowrap; }
-  .hg-ok { color: var(--ok); }
-  .hg-bad { color: var(--bad); }
-  .hcollapsed .hg-body { display: none; }
+/* ---------- 内容层：分组卡片（标准材质，不叠玻璃） ---------- */
+.group {
+  background: var(--bg-secondary); border-radius: 13px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 0 0 1px var(--separator);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.group-head {
+  min-height: 44px; padding: 6px 13px; display: flex; align-items: center; gap: 8px;
+  border-bottom: 1px solid var(--separator); background: var(--bg-tertiary); flex: 0 0 auto;
+}
+.group-title { font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
+.group-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.text-btn {
+  min-height: 32px; padding: 0 9px; border-radius: 8px; color: var(--blue);
+  font-size: 0.8125rem; font-weight: 500; white-space: nowrap;
+  transition: background 120ms ease, transform 100ms ease-out;
+}
+.text-btn:hover { background: var(--blue-tint); }
+.text-btn:active { transform: scale(0.97); }
+.text-btn.muted { color: var(--label-secondary); }
+.text-btn.muted:hover { background: var(--bg-fill); }
+.text-btn.danger { color: var(--red-text); }
+.text-btn.danger:hover { background: var(--red-tint); }
+.group-body { padding: 13px 14px; flex: 1 1 auto; min-height: 0; }
+.group-body.tight { padding: 6px; }
+.group-body.flush { padding: 0; }
+.group-foot { padding: 7px 13px; border-top: 1px solid var(--separator); font-size: 0.75rem; color: var(--label-secondary); flex: 0 0 auto; }
+.stack { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.stack-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
-  .footer { text-align: center; color: #98a2b3; font-size: 11.5px; padding: 4px 0 0; }
+/* ========== 新建分发：2×2 一屏布局（无需滚动即可分发） ========== */
+#view-compose.active { height: 100%; display: flex; flex-direction: column; }
+#view-compose .view-head { margin-bottom: 12px; flex: 0 0 auto; }
+.compose-grid {
+  flex: 1 1 auto; min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  grid-template-rows: minmax(0, 1.16fr) minmax(0, 0.84fr);
+  gap: 12px;
+}
+.compose-grid > .group { min-height: 0; }
+.compose-grid .group-body { overflow: hidden; padding: 10px 12px; }
+.compose-grid .group-body.flush { padding: 0; }
+.compose-grid .row-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 7px 6px; }
+.compose-grid .group-foot { padding: 6px 12px; }
+.badge-link { cursor: pointer; transition: transform 100ms ease-out, background 120ms ease; }
+.badge-link:hover { background: var(--bg-fill-strong); }
+.badge-link:active { transform: scale(0.97); }
+.badge.warn { background: var(--orange-tint); color: var(--orange-text); }
 
-  @media (max-width: 760px) {
-    .row .rn { width: auto; flex: 1 1 auto; }
-    .row .rs { width: 96px; flex: 0 0 96px; }
-    .task-h .paths { max-width: 100%; flex: 1 1 100%; }
-    .dev .meta { display: none; }
-    .hg-table .tcol { width: 124px; }
-    main { padding: 12px 12px 24px; }
-    header { padding: 10px 12px; }
+/* 紧凑拖放区 */
+.drop {
+  border: 1.5px dashed var(--separator-strong); border-radius: 10px; padding: 9px 12px;
+  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer; background: var(--bg-tertiary);
+  transition: border-color 180ms ease, background 180ms ease, transform 100ms ease-out;
+  flex: 0 0 auto;
+}
+.drop:hover { border-color: var(--blue); background: var(--blue-tint); }
+.drop.over { border-color: var(--blue); background: var(--blue-tint); transform: scale(1.01); }
+.drop-icon {
+  width: 34px; height: 34px; border-radius: 9px; flex: 0 0 auto;
+  background: var(--blue-tint); color: var(--blue); display: flex; align-items: center; justify-content: center;
+}
+.drop-copy { min-width: 0; }
+.drop strong { display: block; font-size: 0.875rem; font-weight: 600; }
+.drop p { margin: 2px 0 0; font-size: 0.75rem; color: var(--label-secondary); line-height: 1.35; }
+.upload-box { margin-top: 8px; display: none; flex: 0 0 auto; }
+.upload-box.show { display: block; }
+.upload-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem; color: var(--label-secondary); margin-bottom: 5px; }
+.upload-meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 紧凑工具条：搜索 + 小分段 */
+.mini-bar {
+  display: flex; align-items: center; gap: 6px; padding: 7px 10px;
+  border-top: 1px solid var(--separator); border-bottom: 1px solid var(--separator); flex: 0 0 auto;
+}
+.mini-search-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
+.mini-search-wrap svg { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--label-tertiary); pointer-events: none; }
+.mini-search {
+  width: 100%; height: 32px; padding: 0 8px 0 27px; border-radius: 8px;
+  border: 1px solid var(--separator); background: var(--bg-tertiary);
+  font-size: 0.8125rem; color: var(--label);
+}
+.mini-search::placeholder { color: var(--label-tertiary); }
+.mini-search:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-tint); }
+.mini-seg {
+  position: relative; display: grid; grid-template-columns: repeat(var(--seg-count, 3), 1fr);
+  height: 32px; padding: 2px; border-radius: 9px; background: var(--bg-fill); isolation: isolate; flex: 0 0 auto;
+}
+.mini-seg .thumb {
+  position: absolute; inset: 2px auto 2px 2px; width: calc((100% - 4px) / var(--seg-count, 3));
+  border-radius: 7px; background: var(--bg-secondary);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.10), 0 0 0 0.5px var(--separator);
+  transform: translateX(calc(var(--seg-index, 0) * 100%));
+  transition: transform 320ms var(--ease-spring); z-index: -1;
+}
+.mini-seg .seg-btn { min-height: 28px; padding: 0 8px; font-size: 0.75rem; border-radius: 7px; color: var(--label-secondary); white-space: nowrap; }
+.mini-seg .seg-btn[aria-checked="true"], .mini-seg .seg-btn[aria-selected="true"] { color: var(--label); font-weight: 600; }
+
+/* 通用进度条：transform-only，弹簧感 */
+.bar { height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; position: relative; }
+.bar > i {
+  display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--blue);
+  transform: scaleX(0); transform-origin: left center;
+  transition: transform 340ms var(--ease-spring), background 200ms ease;
+}
+.bar.ok > i { background: var(--green); }
+.bar.bad > i { background: var(--red); }
+.bar.partial > i { background: var(--orange); }
+
+/* 勾选控件（Apple 圆角勾选框，保留原生 input 的可访问性） */
+.check {
+  appearance: none; -webkit-appearance: none; width: 19px; height: 19px; margin: 0;
+  border: 1.5px solid var(--separator-strong); border-radius: 6px; flex: 0 0 auto;
+  background: var(--bg-secondary); position: relative; cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 100ms ease-out;
+}
+.check:active { transform: scale(0.9); }
+.check:checked { background: var(--blue); border-color: var(--blue); }
+.check:checked::after {
+  content: ""; position: absolute; left: 5px; top: 2px; width: 5px; height: 9px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.check:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 列表行 */
+.row-list { display: flex; flex-direction: column; }
+.row-item {
+  min-height: 46px; padding: 6px 10px; display: flex; align-items: center; gap: 10px;
+  border-radius: 9px; cursor: pointer; position: relative;
+  transition: background 120ms ease, opacity 160ms ease;
+}
+.row-item:hover { background: var(--bg-fill); }
+.row-item:active { background: var(--bg-fill-strong); }
+.row-item + .row-item::before {
+  content: ""; position: absolute; left: 39px; right: 10px; top: 0; height: 1px; background: var(--separator);
+}
+.row-item.off { opacity: 0.55; }
+.row-icon { width: 22px; height: 22px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
+.row-main { min-width: 0; flex: 1 1 auto; }
+.row-title { font-size: 0.875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-sub { font-size: 0.75rem; color: var(--label-secondary); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-trail { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+
+/* 状态徽标：颜色 + 文字 + 圆点，不单靠颜色 */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px;
+  border-radius: 999px; font-size: 0.75rem; font-weight: 600; white-space: nowrap;
+  background: var(--bg-fill); color: var(--label-secondary);
+}
+.badge.on { background: var(--green-tint); color: var(--green-text); }
+.badge.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.badge.off::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gray); }
+.badge.running { background: var(--blue-tint); color: var(--blue); }
+.badge.running::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+.badge.done { background: var(--green-tint); color: var(--green-text); }
+.badge.partial { background: var(--orange-tint); color: var(--orange-text); }
+.badge.failed, .badge.cancelled { background: var(--red-tint); color: var(--red-text); }
+
+/* 表单与分段控件 */
+.field { padding: 10px 13px; min-width: 0; }
+.field + .field { border-top: 1px solid var(--separator); }
+.field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.field-label { font-size: 0.875rem; font-weight: 600; }
+.input, .select {
+  width: 100%; min-height: 40px; padding: 0 11px; border-radius: 9px;
+  border: 1px solid var(--separator-strong); background: var(--bg-secondary);
+  font-size: 0.875rem; color: var(--label);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.input::placeholder { color: var(--label-tertiary); }
+.input:focus, .select:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-tint); }
+.search-wrap { position: relative; flex: 1 1 260px; max-width: 340px; }
+.search-wrap svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--label-tertiary); pointer-events: none; }
+.search-wrap .input { padding-left: 34px; }
+
+.segmented {
+  position: relative; display: grid; grid-template-columns: repeat(3, 1fr);
+  min-height: 40px; padding: 3px; border-radius: 10px; background: var(--bg-fill); isolation: isolate;
+}
+.segmented .thumb {
+  position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px) / var(--seg-count, 3));
+  border-radius: 8px; background: var(--bg-secondary);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.10), 0 0 0 0.5px var(--separator);
+  transform: translateX(calc(var(--seg-index, 0) * 100%));
+  transition: transform 380ms var(--ease-spring);
+  z-index: -1;
+}
+.seg-btn {
+  min-height: 34px; border-radius: 8px; font-size: 0.8125rem; font-weight: 500;
+  color: var(--label-secondary); transition: color 160ms ease, transform 100ms ease-out;
+}
+.seg-btn:active { transform: scale(0.97); }
+.seg-btn[aria-selected="true"], .seg-btn[aria-checked="true"] { color: var(--label); font-weight: 600; }
+
+/* 分发选项：两列字段 + 底部主 CTA */
+.options-fields { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); flex: 0 0 auto; }
+.options-fields .field + .field { border-top: 0; border-left: 1px solid var(--separator); }
+.options-cta { flex: 1 1 auto; min-height: 0; padding: 8px 13px 10px; display: flex; flex-direction: column; justify-content: flex-end; }
+.compose-summary {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: auto;
+  padding: 7px 10px; border-radius: 9px; background: var(--bg-tertiary);
+  font-size: 0.75rem; color: var(--label-secondary);
+}
+.compose-summary b { color: var(--label); font-weight: 600; font-variant-numeric: tabular-nums; }
+.compose-summary .cs-sep { width: 1px; height: 12px; background: var(--separator-strong); }
+.primary-btn {
+  width: 100%; min-height: 44px; border-radius: 11px; margin-top: 8px;
+  background: var(--blue); color: #fff; font-size: 0.9375rem; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  box-shadow: 0 2px 10px rgba(0, 122, 255, 0.22);
+  transition: background 140ms ease, transform 100ms ease-out, box-shadow 140ms ease;
+}
+.primary-btn:hover:not(:disabled) { background: var(--blue-press); }
+.primary-btn:active:not(:disabled) { transform: scale(0.97); }
+.primary-btn:disabled { background: var(--bg-fill-strong); color: var(--label-tertiary); box-shadow: none; }
+.primary-btn.auto { width: auto; margin-top: 0; padding: 0 18px; }
+.secondary-btn {
+  min-height: 38px; padding: 0 13px; border-radius: 10px; background: var(--bg-fill);
+  font-size: 0.8125rem; font-weight: 600; display: inline-flex; align-items: center; gap: 7px;
+  transition: background 140ms ease, transform 100ms ease-out;
+}
+.secondary-btn:hover { background: var(--bg-fill-strong); }
+.secondary-btn:active { transform: scale(0.97); }
+.cta-note { min-height: 18px; margin: 6px 2px 0; font-size: 0.75rem; text-align: center; color: var(--label-secondary); }
+.cta-note.bad { color: var(--red-text); }
+.cta-note.ok { color: var(--green-text); }
+.callout {
+  display: flex; align-items: flex-start; gap: 8px; margin-top: 7px; padding: 8px 10px;
+  border-radius: 9px; background: var(--orange-tint); color: var(--orange-text);
+  font-size: 0.75rem; line-height: 1.4;
+}
+.callout svg { flex: 0 0 auto; margin-top: 1px; }
+
+/* 任务卡片 */
+.empty-state { padding: 28px 16px; text-align: center; color: var(--label-secondary); }
+.empty-icon {
+  width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 12px;
+  background: var(--bg-fill); color: var(--label-tertiary); display: flex; align-items: center; justify-content: center;
+}
+.empty-state strong { display: block; color: var(--label); font-size: 0.9375rem; font-weight: 600; margin-bottom: 3px; }
+.empty-state p { margin: 0 auto; max-width: 340px; font-size: 0.75rem; line-height: 1.45; }
+.task-list { display: flex; flex-direction: column; gap: 12px; }
+.task-card {
+  border: 1px solid var(--separator); border-radius: 12px; overflow: hidden;
+  background: var(--bg-secondary);
+}
+.task-head {
+  padding: 9px 13px; display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  background: var(--bg-tertiary); border-bottom: 1px solid var(--separator);
+}
+.task-title { font-size: 0.875rem; font-weight: 600; }
+.task-meta { font-size: 0.75rem; color: var(--label-secondary); }
+.task-head .spacer { flex: 1 1 auto; }
+.task-rows { padding: 4px 6px; }
+.prog-row {
+  min-height: 38px; padding: 5px 9px; border-radius: 8px;
+  display: grid; grid-template-columns: minmax(84px, 150px) minmax(50px, 1fr) minmax(78px, 118px);
+  align-items: center; gap: 10px; font-size: 0.75rem;
+}
+.prog-row .pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.prog-row .ps { text-align: right; color: var(--label-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prog-row .ps.ok { color: var(--green-text); font-weight: 600; }
+.prog-row .ps.err { color: var(--red-text); }
+
+/* 历史分组 */
+.hist-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.hist-group { margin-bottom: 12px; border: 1px solid var(--separator); border-radius: 12px; overflow: hidden; background: var(--bg-secondary); }
+.hist-head {
+  width: 100%; min-height: 48px; padding: 8px 14px; display: flex; align-items: center; gap: 10px;
+  text-align: left; background: var(--bg-tertiary); transition: background 120ms ease;
+}
+.hist-head:hover { background: var(--bg-fill); }
+.chevron { color: var(--label-tertiary); transition: transform 280ms var(--ease-spring); flex: 0 0 auto; }
+.hist-group.collapsed .chevron { transform: rotate(-90deg); }
+.hist-body { border-top: 1px solid var(--separator); }
+.hist-group.collapsed .hist-body { display: none; }
+.hist-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; table-layout: fixed; }
+.hist-table th {
+  text-align: left; font-weight: 600; color: var(--label-secondary);
+  padding: 9px 14px; border-bottom: 1px solid var(--separator); background: var(--bg-secondary);
+}
+.hist-table td { padding: 9px 14px; border-bottom: 1px solid var(--separator); }
+.hist-table tr:last-child td { border-bottom: 0; }
+.hist-table .col-time { width: 168px; }
+.hist-table .col-res { width: 92px; }
+.hist-table .col-size { width: 88px; }
+.hist-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.hist-time, .hist-size { color: var(--label-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* F16 在线统计条 */
+.stats-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat-tile { padding: 13px 15px; border-radius: 12px; background: var(--bg-secondary); box-shadow: 0 0 0 1px var(--separator); min-width: 0; }
+.stat-label { font-size: 0.75rem; color: var(--label-secondary); font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.stat-value { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat-sub { font-size: 0.75rem; color: var(--label-tertiary); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.stat-tile .bar { margin-top: 8px; height: 5px; }
+
+/* 设备卡片 */
+.dev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 13px; }
+.dev-card { padding: 14px; border-radius: 12px; background: var(--bg-secondary); box-shadow: 0 0 0 1px var(--separator); }
+.dev-card.off .dev-avatar { background: var(--bg-fill); color: var(--label-tertiary); }
+.dev-card-top { display: flex; align-items: center; gap: 10px; }
+.dev-avatar {
+  width: 38px; height: 38px; border-radius: 10px; background: var(--blue-tint); color: var(--blue);
+  display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+}
+.dev-card-name { font-size: 0.9375rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-card-ip { font-size: 0.75rem; color: var(--label-secondary); font-variant-numeric: tabular-nums; }
+.dev-card-meta { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--separator); display: grid; gap: 6px; font-size: 0.75rem; color: var(--label-secondary); }
+.dev-card-meta div { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.dev-card-meta b { color: var(--label); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-card-actions { margin-top: 10px; display: flex; align-items: center; gap: 6px; }
+.dev-card-actions .text-btn { min-height: 30px; padding: 0 8px; font-size: 0.75rem; }
+
+/* F19 版本与升级 */
+.upgrade-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 14px; align-items: start; }
+.release-banner {
+  padding: 16px; border-radius: 13px; background: var(--blue-tint);
+  display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap;
+}
+.release-banner .rel-icon {
+  width: 44px; height: 44px; border-radius: 12px; background: var(--bg-secondary); color: var(--blue);
+  display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  box-shadow: 0 0 0 1px var(--separator);
+}
+.release-banner .rel-main { flex: 1 1 240px; min-width: 0; }
+.release-banner h2 { margin: 0; font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.015em; }
+.release-banner p { margin: 4px 0 0; font-size: 0.8125rem; color: var(--label-secondary); line-height: 1.45; }
+.release-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.release-meta .badge { background: var(--bg-secondary); color: var(--label-secondary); }
+.upgrade-steps { display: grid; gap: 8px; padding: 12px 14px; }
+.upgrade-step { display: flex; gap: 10px; align-items: flex-start; font-size: 0.8125rem; color: var(--label-secondary); line-height: 1.45; }
+.upgrade-step b { color: var(--label); font-weight: 600; }
+.step-num {
+  width: 20px; height: 20px; border-radius: 6px; background: var(--blue-tint); color: var(--blue);
+  font-size: 0.75rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+}
+.version-bars { padding: 12px 14px; display: grid; gap: 10px; }
+.vb-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 40px; align-items: center; gap: 10px; font-size: 0.75rem; }
+.vb-row .bar { height: 8px; }
+.version-bars .vb-total { font-size: 0.75rem; color: var(--label-secondary); border-top: 1px solid var(--separator); padding-top: 9px; }
+.upgrade-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.upgrade-table th { text-align: left; font-weight: 600; color: var(--label-secondary); padding: 9px 13px; background: var(--bg-tertiary); border-bottom: 1px solid var(--separator); }
+.upgrade-table td { padding: 9px 13px; border-bottom: 1px solid var(--separator); }
+.upgrade-table tr:last-child td { border-bottom: 0; }
+.upgrade-table .bar { min-width: 90px; }
+.upgrade-inline { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- Sheet / Alert ---------- */
+.overlay {
+  position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center;
+  padding: 20px; background: rgba(0, 0, 0, 0.28);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.overlay.show { display: flex; animation: fade-in 180ms ease both; }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.alert {
+  width: min(100%, 380px); padding: 22px; border-radius: 18px; text-align: center;
+  background: var(--sheet-bg);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: var(--glass-shadow), 0 0 0 0.5px var(--separator);
+  animation: sheet-in 340ms var(--ease-spring) both;
+}
+@keyframes sheet-in { from { opacity: 0; transform: scale(0.92) translateY(10px); } to { opacity: 1; transform: none; } }
+.alert h2 { margin: 0 0 6px; font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.015em; }
+.alert p { margin: 0 0 18px; font-size: 0.875rem; color: var(--label-secondary); line-height: 1.45; text-align: left; }
+.alert-actions { display: flex; gap: 10px; }
+.alert-btn {
+  flex: 1; min-height: 44px; border-radius: 11px; font-size: 0.9375rem; font-weight: 600;
+  background: var(--bg-fill); color: var(--label);
+  transition: background 140ms ease, transform 100ms ease-out;
+}
+.alert-btn:hover { background: var(--bg-fill-strong); }
+.alert-btn:active { transform: scale(0.97); }
+.alert-btn.primary { background: var(--blue); color: #fff; }
+.alert-btn.primary:hover { background: var(--blue-press); }
+.alert-btn.destructive { background: var(--red); color: #fff; }
+.alert-btn.destructive:hover { filter: brightness(0.93); }
+
+/* Toast */
+.toast-area { position: fixed; right: 20px; bottom: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast {
+  min-width: 220px; max-width: 360px; padding: 11px 14px; border-radius: 12px;
+  background: var(--sheet-bg); color: var(--label); font-size: 0.875rem; font-weight: 500;
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: var(--glass-shadow), 0 0 0 0.5px var(--separator);
+  pointer-events: auto; animation: toast-in 320ms var(--ease-spring) both;
+  display: flex; align-items: center; gap: 9px;
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
+.toast.out { animation: toast-out 200ms ease both; }
+@keyframes toast-out { to { opacity: 0; transform: translateY(6px) scale(0.97); } }
+
+/* ---------- 响应式：按可用宽度（size class）切换 ---------- */
+@media (max-width: 1080px) {
+  #view-compose.active { height: auto; display: block; }
+  .compose-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .compose-grid > .group { min-height: 260px; }
+  .compose-grid .row-list { max-height: 260px; }
+}
+@media (max-height: 760px) and (min-width: 1081px) {
+  .content { padding: 12px 18px 16px; }
+  #view-compose .view-head { margin-bottom: 8px; }
+  .compose-grid { gap: 9px; grid-template-rows: minmax(0, 1.12fr) minmax(0, 0.88fr); }
+  .drop { padding: 6px 10px; }
+  .drop p { display: none; }
+  .group-foot { display: none; }
+}
+@media (max-width: 860px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .content { padding: 14px 16px calc(80px + env(safe-area-inset-bottom)); }
+  .toolbar { padding: 0 12px; gap: 8px; }
+  .brand-sub, .tool-sep { display: none; }
+  .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .upgrade-grid { grid-template-columns: minmax(0, 1fr); }
+  .tabbar {
+    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0;
+    z-index: 50; padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--separator);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
   }
+  .tab-btn {
+    min-height: 46px; border-radius: 10px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px; font-size: 0.6875rem; font-weight: 500;
+    color: var(--label-secondary); position: relative;
+  }
+  .tab-btn[aria-selected="true"] { color: var(--blue); font-weight: 600; }
+  .tab-btn[aria-selected="true"]::before {
+    content: ""; position: absolute; inset: 0; border-radius: 10px; background: var(--blue-tint);
+  }
+  .tab-btn > * { position: relative; }
+  .toast-area { bottom: calc(80px + env(safe-area-inset-bottom)); right: 14px; left: 14px; }
+  .toast { max-width: none; }
+}
+@media (max-width: 600px) {
+  .addr { display: none; }
+  .status-pill { padding: 0 8px; }
+  .view-head h1 { font-size: 1.5rem; }
+  .options-fields { grid-template-columns: minmax(0, 1fr); }
+  .options-fields .field + .field { border-top: 1px solid var(--separator); border-left: 0; }
+  .mini-bar { flex-wrap: wrap; }
+  .mini-search-wrap { flex: 1 1 130px; }
+  .mini-seg { flex: 1 1 100%; }
+  .mini-seg .seg-btn { padding: 0 4px; }
+  .prog-row { grid-template-columns: minmax(70px, 1fr) minmax(50px, 0.8fr) 88px; gap: 8px; }
+  .hist-table .col-time, .hist-table .col-size { display: none; }
+  .toolbar .preview-pill { display: none; }
+}
+
+/* ---------- 四个必备无障碍媒体查询 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .view.active, .alert, .popover, .toast { animation: fade-in 160ms ease both; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .sidebar, .tabbar, .popover, .alert, .toast {
+    background: var(--bg-secondary) !important;
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  }
+  .overlay { background: rgba(0,0,0,0.5) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@media (prefers-contrast: more) {
+  :root { --bg-primary: #FFFFFF; --bg-secondary: #FFFFFF; --bg-tertiary: #F2F2F7; --label-secondary: #3A3A3C; --separator: #6E6E73; --separator-strong: #3A3A3C; }
+  .group, .task-card, .hist-group, .dev-card, .stat-tile { box-shadow: 0 0 0 1.5px var(--label); }
+  .badge { border: 1px solid currentColor; }
+}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand"><img class="logo" src="/logo.png" alt="LANPush">局域网文件分发</div>
-  <div class="addr" title="被控端填这个地址（一般在同一局域网内会自动发现，无需填写）">
-    服务地址 <b id="url">-</b>
-    <button class="ghost" onclick="copyUrl()">复制</button>
+
+<!-- ===================== 顶部工具栏（Liquid Glass） ===================== -->
+<header class="toolbar glass">
+  <div class="brand">
+    <img class="app-icon" src="/logo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+    <span class="app-icon" style="display:none;background:linear-gradient(145deg,#0A84FF,#0062CC);color:#fff;align-items:center;justify-content:center" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 17V6m0 0L7.8 10.2M12 6l4.2 4.2M5 17.5v1.2A1.3 1.3 0 0 0 6.3 20h11.4a1.3 1.3 0 0 0 1.3-1.3v-1.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+    <div class="brand-text">
+      <span class="brand-name">LANPush</span>
+      <span class="brand-sub">局域网文件分发</span>
+    </div>
   </div>
+  <div class="tool-sep"></div>
+  <div class="addr" title="被控端填这个地址（一般会自动发现，无需填写）">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.6 9.4a3 3 0 0 0 4.2 0l2-2a3 3 0 1 0-4.2-4.2L7.6 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M9.4 6.6a3 3 0 0 0-4.2 0l-2 2a3 3 0 1 0 4.2 4.2l1-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span>服务地址</span><b id="url" class="tabular">-</b>
+    <button class="icon-btn sm" onclick="copyUrl()" aria-label="复制服务地址" title="复制服务地址">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 5.5V4a1.8 1.8 0 0 0-1.8-1.8H4A1.8 1.8 0 0 0 2.2 4v4.7A1.8 1.8 0 0 0 4 10.5h1.5" stroke="currentColor" stroke-width="1.4"/></svg>
+    </button>
+  </div>
+  <span class="preview-pill" id="previewPill" hidden>预览数据 · 未连接主控端</span>
   <div class="spacer"></div>
-  <div class="online"><span class="dot" id="dot"></span><span id="onlineTxt">在线 -/-</span></div>
-  <button class="ghost" onclick="shutdownHost()">退出</button>
+  <div class="status-pill" role="status" aria-live="polite">
+    <span class="status-dot" id="dot"></span><span id="onlineTxt" class="tabular">在线 -/-</span>
+  </div>
+  <button class="icon-btn" id="themeBtn" onclick="cycleTheme()" aria-label="切换外观" title="切换外观：自动 / 浅色 / 深色"></button>
+  <div class="menu-anchor">
+    <button class="icon-btn" id="menuBtn" onclick="toggleMenu()" aria-label="更多操作" aria-expanded="false" aria-haspopup="menu">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>
+    </button>
+    <div class="popover" id="menu" role="menu" hidden>
+      <button class="menu-item" role="menuitem" onclick="openRepo()">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.8 4.2h4.2l1.3 1.6h7v6.8H1.8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        打开文件仓库
+      </button>
+      <button class="menu-item" role="menuitem" onclick="toggleNotify()">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8a3.8 3.8 0 0 0-3.8 3.8v2.4L2.8 10h10.4l-1.4-2V5.6A3.8 3.8 0 0 0 8 1.8ZM6.4 12h3.2a1.6 1.6 0 0 1-3.2 0Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        <span id="notifyLabel">完成通知：开启</span>
+      </button>
+      <div class="menu-sep"></div>
+      <button class="menu-item" role="menuitem" onclick="showShortcuts()">键盘快捷键</button>
+      <button class="menu-item" role="menuitem" onclick="cycleFontScale()">文字大小：<span id="fontScaleLabel">标准</span></button>
+      <button class="menu-item" role="menuitem" onclick="askClearProgress()">清空本次进度</button>
+      <button class="menu-item danger" role="menuitem" onclick="askClearHistory()">清空分发历史…</button>
+      <div class="menu-sep"></div>
+      <button class="menu-item danger" role="menuitem" onclick="askShutdown()">退出主控端…</button>
+    </div>
+  </div>
 </header>
 
-<main>
-  <div>
-    <!-- 文件 -->
-    <section class="card">
-      <div class="card-h">
-        1. 选择文件
-        <span class="hint" id="repoHint">仓库</span>
-        <div class="mini">
-          <button class="ghost" onclick="openRepo()">打开文件夹</button>
-          <button class="ghost" onclick="refreshRepo()">刷新</button>
-        </div>
+<!-- ===================== 主体 ===================== -->
+<div class="shell">
+  <nav class="sidebar" id="sidebar" aria-label="主导航">
+    <div>
+      <div class="side-group-label">分发工作台</div>
+      <button class="nav-btn" data-view="compose" aria-selected="true">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 12.5V3.5m0 0L5.8 6.7M9 3.5l3.2 3.2M3 12.5v1.8A1.2 1.2 0 0 0 4.2 15.5h9.6a1.2 1.2 0 0 0 1.2-1.2v-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        新建分发
+      </button>
+      <button class="nav-btn" data-view="progress" aria-selected="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6.3" stroke="currentColor" stroke-width="1.5"/><path d="M9 5.3V9l2.6 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        传输进度
+        <span class="nav-count" id="navTaskCount">0</span>
+      </button>
+      <button class="nav-btn" data-view="history" aria-selected="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 4.5h12M3 9h12M3 13.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        分发历史
+      </button>
+      <button class="nav-btn" data-view="devices" aria-selected="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        设备清单
+        <span class="nav-count" id="navDevCount">0</span>
+      </button>
+      <button class="nav-btn" data-view="upgrade" aria-selected="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14.8V4.2m0 0L5.8 7.4M9 4.2l3.2 3.2M3.2 15.5h11.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        版本与升级
+        <span class="nav-count warn" id="navUpgradeCount" hidden>0</span>
+      </button>
+    </div>
+    <div class="sidebar-foot">
+      <div class="host-card">
+        <div class="host-row"><span>主控电脑</span><b id="hostName">-</b></div>
+        <div class="host-row"><span>文件仓库</span><b id="hostRepo" title="">-</b></div>
+        <div class="host-row"><span>版本</span><b id="hostVer">-</b></div>
       </div>
-      <div class="card-b">
-        <div class="drop" id="drop">
-          <strong>把文件拖到这里</strong>
-          或点击选择（可多选，大文件直接传）<br>
-          <span style="font-size:11.5px">整个文件夹请点「打开文件夹」复制进去</span>
-          <input type="file" id="picker" multiple style="display:none">
-        </div>
-        <div class="up" id="upBox" style="display:none">
-          <div id="upTxt">上传中…</div>
-        </div>
-        <div class="filelist" id="files"></div>
-      </div>
-    </section>
+      <button class="side-link" onclick="openRepo()">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.8 4.2h4.2l1.3 1.6h7v6.8H1.8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        打开待分发文件夹
+      </button>
+      <button class="side-link" onclick="copyRepoAddr()" id="repoAddrBtn" title="点击复制完整仓库地址">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.8 4.2h4.2l1.3 1.6h7v6.8H1.8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        仓库地址 <span id="repoAddrLabel" class="truncate" style="margin-left:auto;color:var(--label-secondary);font-size:0.75rem">-</span>
+      </button>
+    </div>
+  </nav>
 
-    <!-- 设置 -->
-    <section class="card">
-      <div class="card-h">2. 分发设置</div>
-      <div class="card-b">
-        <div class="field">
-          <label>被控端保存目录</label>
-          <input type="text" id="dir" placeholder="留空 = 用每台电脑自己的接收目录">
+  <main class="content" id="content">
+    <div class="content-inner">
+
+      <!-- ========== 视图 1：新建分发（2×2 一屏） ========== -->
+      <section class="view active" id="view-compose" aria-label="新建分发">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">新建分发</h1>
+            <p class="sub">选内容、选设备、设选项、看进度，都在这一屏完成。</p>
+          </div>
+          <div class="view-actions">
+            <span class="badge on" id="composeOnlineBadge">在线 -/-</span>
+            <span class="badge" id="composeRateBadge">在线率 -%</span>
+            <button class="badge warn badge-link" id="composeUpgradeBadge" onclick="showView('upgrade')" hidden>待升级 0 台</button>
+            <span class="badge" id="repoBadge">仓库 0 项</span>
+          </div>
         </div>
-        <div class="switches">
-          <label class="sw"><input type="checkbox" id="overwrite"> 同名覆盖</label>
-          <label class="sw"><input type="checkbox" id="skipExisting"> 已存在则跳过</label>
+        <div class="compose-grid">
+          <!-- 左上：待分发内容 -->
+          <div class="group" aria-label="待分发内容">
+            <div class="group-head">
+              <span class="group-title">待分发内容</span>
+              <span class="t-cap secondary" id="fileSelCount">已选 0 项</span>
+              <div class="group-actions">
+                <button class="text-btn" onclick="openRepo()">打开文件夹</button>
+                <button class="text-btn muted" onclick="refreshRepo()">刷新</button>
+              </div>
+            </div>
+            <div class="group-body flush stack">
+              <div style="padding:9px 11px 4px;flex:0 0 auto">
+                <div class="drop pressable" id="drop" role="button" tabindex="0" aria-label="选择要上传的文件">
+                  <div class="drop-icon">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </div>
+                  <div class="drop-copy">
+                    <strong>将文件拖到这里，或点击浏览</strong>
+                    <p>支持多选与大文件 · 文件夹请点右上角「打开文件夹」放入仓库</p>
+                  </div>
+                  <input type="file" id="picker" multiple class="sr-only" aria-label="选择文件">
+                </div>
+                <div class="upload-box" id="upBox" aria-live="polite">
+                  <div class="upload-meta"><span id="upTxt">上传中…</span><span id="upPct" class="tabular">0%</span></div>
+                  <div class="bar"><i id="upFill"></i></div>
+                </div>
+              </div>
+              <div class="mini-bar">
+                <div class="mini-search-wrap">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.7" stroke="currentColor" stroke-width="1.5"/><path d="m10.6 10.6 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  <input class="mini-search" type="search" id="fileSearch" placeholder="搜索仓库文件" aria-label="搜索仓库文件">
+                </div>
+                <button class="text-btn" id="fileAllBtn" onclick="pickFileAll(true)">全选</button>
+                <button class="text-btn muted" onclick="pickFileAll(false)">清空</button>
+              </div>
+              <div class="row-list" id="files"></div>
+            </div>
+            <div class="group-foot">勾选仓库中的文件或文件夹；文件夹会保留原有子目录结构。</div>
+          </div>
+
+          <!-- 右上：接收设备 -->
+          <div class="group" aria-label="接收设备">
+            <div class="group-head">
+              <span class="group-title">接收设备</span>
+              <span class="t-cap secondary" id="devHint">已选 0 台</span>
+              <div class="group-actions">
+                <button class="text-btn" onclick="pickAll(true)">全选</button>
+                <button class="text-btn" onclick="pickOnline()">仅在线</button>
+                <button class="text-btn muted" onclick="pickAll(false)">清空</button>
+              </div>
+            </div>
+            <div class="group-body flush stack">
+              <div class="mini-bar">
+                <div class="mini-search-wrap">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.7" stroke="currentColor" stroke-width="1.5"/><path d="m10.6 10.6 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  <input class="mini-search" type="search" id="devSearch" placeholder="搜索电脑名 / IP" aria-label="搜索设备">
+                </div>
+                <div class="mini-seg" id="devFilterSeg" role="radiogroup" aria-label="筛选设备" style="--seg-count:3;--seg-index:0">
+                  <div class="thumb" aria-hidden="true"></div>
+                  <button class="seg-btn" role="radio" aria-checked="true" data-dfilter="all" onclick="setDevFilter('all')">全部</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-dfilter="online" onclick="setDevFilter('online')">在线</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-dfilter="upgrade" onclick="setDevFilter('upgrade')">待升级</button>
+                </div>
+              </div>
+              <div class="row-list" id="devs"></div>
+            </div>
+            <div class="group-foot">离线设备也可勾选，上线后会自动补传。</div>
+          </div>
+
+          <!-- 左下：分发选项 -->
+          <div class="group" aria-label="分发选项">
+            <div class="group-head">
+              <span class="group-title">分发选项</span>
+              <span class="t-cap secondary" style="margin-left:auto">同名策略按「跳过 &gt; 覆盖 &gt; 加序号」执行</span>
+            </div>
+            <div class="options-fields">
+              <div class="field">
+                <div class="field-head"><label class="field-label" for="dir">被控端保存目录</label><span class="t-cap secondary">可选</span></div>
+                <input class="input" type="text" id="dir" placeholder="留空 = 使用每台电脑自己的接收目录" autocomplete="off">
+              </div>
+              <div class="field">
+                <div class="field-head"><span class="field-label" id="policyLabel">同名文件处理</span></div>
+                <div class="segmented" id="policySeg" role="radiogroup" aria-labelledby="policyLabel" style="--seg-index:0">
+                  <div class="thumb" aria-hidden="true"></div>
+                  <button class="seg-btn" role="radio" aria-checked="true" data-policy="auto" onclick="setPolicy('auto')">自动加序号</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-policy="overwrite" onclick="setPolicy('overwrite')">覆盖同名</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-policy="skip" onclick="setPolicy('skip')">已存在跳过</button>
+                </div>
+              </div>
+            </div>
+            <div class="options-cta">
+              <div class="compose-summary" id="composeSummary" aria-live="polite"></div>
+              <button class="primary-btn" id="go" onclick="distribute()">
+                <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14V4m0 0L5.5 7.5M9 4l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span id="goText">开始分发</span>
+              </button>
+              <div class="cta-note" id="tip" role="status" aria-live="polite"></div>
+              <div class="callout" id="offlineCallout" hidden>
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8 14.5 13H1.5L8 1.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v3.2M8 11.3h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <span id="offlineText"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右下：实施进度 -->
+          <div class="group" aria-label="实施进度">
+            <div class="group-head">
+              <span class="group-title">实施进度</span>
+              <span class="t-cap secondary" id="liveTaskMeta">暂无进行中的任务</span>
+              <div class="group-actions">
+                <button class="text-btn" onclick="showView('progress')">查看全部</button>
+              </div>
+            </div>
+            <div class="group-body flush stack">
+              <div class="stack-scroll" id="liveTasks"></div>
+            </div>
+          </div>
         </div>
-        <button class="primary" id="go" onclick="distribute()">开始分发</button>
-        <div class="tip" id="tip"></div>
-      </div>
-    </section>
+      </section>
+
+      <!-- ========== 视图 2：传输进度 ========== -->
+      <section class="view" id="view-progress" aria-label="传输进度">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">传输进度</h1>
+            <p class="sub">仅显示本次主控端运行期间的任务，关闭主控后自动清空。</p>
+          </div>
+          <div class="view-actions">
+            <div class="segmented" id="taskFilter" role="radiogroup" aria-label="筛选任务状态" style="--seg-count:4;--seg-index:0;grid-template-columns:repeat(4,1fr);min-width:300px">
+              <div class="thumb" aria-hidden="true"></div>
+              <button class="seg-btn" role="radio" aria-checked="true" data-filter="all" onclick="setTaskFilter('all')">全部</button>
+              <button class="seg-btn" role="radio" aria-checked="false" data-filter="running" onclick="setTaskFilter('running')">进行中</button>
+              <button class="seg-btn" role="radio" aria-checked="false" data-filter="done" onclick="setTaskFilter('done')">已完成</button>
+              <button class="seg-btn" role="radio" aria-checked="false" data-filter="failed" onclick="setTaskFilter('failed')">异常</button>
+            </div>
+            <button class="secondary-btn" onclick="askClearProgress()">清空进度</button>
+          </div>
+        </div>
+        <div class="task-list" id="allTasks"></div>
+      </section>
+
+      <!-- ========== 视图 3：分发历史 ========== -->
+      <section class="view" id="view-history" aria-label="分发历史">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">分发历史</h1>
+            <p class="sub">按电脑分组，长期保存每台设备接收过的文件与结果。</p>
+          </div>
+          <div class="view-actions">
+            <button class="secondary-btn" onclick="exportHistoryCSV()">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8m0 0L5 7.2M8 10l3-2.8M2.5 12.5h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              导出 CSV
+            </button>
+            <button class="secondary-btn" style="color:var(--red-text)" onclick="askClearHistory()">清空历史</button>
+          </div>
+        </div>
+        <div class="hist-toolbar">
+          <div class="search-wrap">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.7" stroke="currentColor" stroke-width="1.5"/><path d="m10.6 10.6 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <input class="input" type="search" id="histSearch" placeholder="搜索电脑名或文件名" aria-label="搜索分发历史">
+          </div>
+          <span class="t-foot secondary" id="histCount"></span>
+        </div>
+        <div id="historyBox"></div>
+      </section>
+
+      <!-- ========== 视图 4：设备清单（F16 在线率 / 最后在线） ========== -->
+      <section class="view" id="view-devices" aria-label="设备清单">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">设备清单</h1>
+            <p class="sub">在线率、最后在线时间、保存目录、可用空间与被控端版本一览。</p>
+          </div>
+          <div class="view-actions">
+            <button class="secondary-btn" onclick="refreshRepo()">立即刷新</button>
+          </div>
+        </div>
+        <div class="stats-strip" id="devStats"></div>
+        <div class="dev-grid" id="devGrid"></div>
+      </section>
+
+      <!-- ========== 视图 5：版本与升级（F19 主控端远程更新被控端） ========== -->
+      <section class="view" id="view-upgrade" aria-label="版本与升级">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">版本与升级</h1>
+            <p class="sub">发布新版 LANPush-Agent.exe，灰度或批量推送；离线设备上线后自动补发，失败自动回滚。</p>
+          </div>
+          <div class="view-actions">
+            <button class="secondary-btn" onclick="showUpgradeGuide()">升级原理与风险</button>
+          </div>
+        </div>
+
+        <div class="upgrade-grid">
+          <!-- 左列：升级包 + 升级控制 -->
+          <div class="column" style="display:grid;gap:14px">
+            <div class="release-banner" id="releaseBanner"></div>
+            <div class="group">
+              <div class="group-head"><span class="group-title">推送升级</span><span class="t-cap secondary" style="margin-left:auto">离线设备上线后自动补发</span></div>
+              <div class="field">
+                <div class="field-head"><span class="field-label">升级范围</span></div>
+                <div class="segmented" id="upgradeScopeSeg" role="radiogroup" aria-label="升级范围" style="--seg-count:3;--seg-index:0">
+                  <div class="thumb" aria-hidden="true"></div>
+                  <button class="seg-btn" role="radio" aria-checked="true" data-scope="outdated" onclick="setUpgradeScope('outdated')">仅待升级</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-scope="all" onclick="setUpgradeScope('all')">全部设备</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-scope="manual" onclick="setUpgradeScope('manual')">手动勾选</button>
+                </div>
+              </div>
+              <div class="field">
+                <div class="field-head"><span class="field-label">灰度策略</span><span class="t-cap secondary" id="canaryHint">按设备数分批，降低全网风险</span></div>
+                <div class="segmented" id="upgradeRolloutSeg" role="radiogroup" aria-label="灰度策略" style="--seg-count:3;--seg-index:0">
+                  <div class="thumb" aria-hidden="true"></div>
+                  <button class="seg-btn" role="radio" aria-checked="true" data-rollout="canary20" onclick="setUpgradeRollout('canary20')">先升 20%</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-rollout="canary50" onclick="setUpgradeRollout('canary50')">先升 50%</button>
+                  <button class="seg-btn" role="radio" aria-checked="false" data-rollout="all" onclick="setUpgradeRollout('all')">一次性全部</button>
+                </div>
+              </div>
+              <div class="field" id="manualUpgradeBox" hidden>
+                <div class="field-head"><span class="field-label">选择设备</span><span class="t-cap secondary" id="upgradeSelHint">已选 0 台</span></div>
+                <div class="row-list" id="upgradeTargets" style="max-height:170px;overflow-y:auto"></div>
+              </div>
+              <div class="group-body" style="padding-top:8px">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <button class="primary-btn auto" id="pushUpgradeBtn" onclick="askPushUpgrade()">
+                    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14V4m0 0L5.5 7.5M9 4l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    推送升级
+                  </button>
+                  <span class="t-foot secondary" id="upgradeSummary">-</span>
+                </div>
+                <div class="cta-note" id="upgradeTip" style="text-align:left"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右列：版本分布 + 流程 -->
+          <div class="column" style="display:grid;gap:14px">
+            <div class="group">
+              <div class="group-head"><span class="group-title">被控端版本分布</span><span class="t-cap secondary" style="margin-left:auto" id="verDistHint">-</span></div>
+              <div class="version-bars" id="versionBars"></div>
+            </div>
+            <div class="group">
+              <div class="group-head"><span class="group-title">自替换与回滚机制</span></div>
+              <div class="upgrade-steps">
+                <div class="upgrade-step"><span class="step-num">1</span><span><b>心跳下发</b>：主控在 /api/sync 返回中携带目标版本、下载地址与 SHA-256，离线设备上线后首个心跳即收到。</span></div>
+                <div class="upgrade-step"><span class="step-num">2</span><span><b>下载校验</b>：被控端下载新版到 data/.update/，校验 SHA-256 后备份旧 exe 为 .bak；data/ 下的机器 ID 不丢失。</span></div>
+                <div class="upgrade-step"><span class="step-num">3</span><span><b>退出替换</b>：独立助手等待旧进程退出后覆盖 exe 并重启；因 Windows 无法覆盖运行中的自身，这一步必须在进程外完成。</span></div>
+                <div class="upgrade-step"><span class="step-num">4</span><span><b>超时回滚</b>：若 60 秒内未上报新版本心跳，助手自动恢复 .bak，避免设备失联。</span></div>
+              </div>
+              <div class="group-foot">企业环境请将 LANPush-Agent.exe 加入杀毒软件 / SmartScreen 白名单，或使用数字签名。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="group" style="margin-top:14px">
+          <div class="group-head">
+            <span class="group-title">升级任务记录</span>
+            <span class="t-cap secondary" style="margin-left:auto" id="upgradeTaskHint">-</span>
+            <div class="group-actions"><button class="text-btn muted" onclick="refreshRepo()">刷新</button></div>
+          </div>
+          <div class="group-body flush" id="upgradeTasks"></div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<!-- 窄屏标签栏（Liquid Glass） -->
+<nav class="tabbar" id="tabbar" aria-label="主导航">
+  <button class="tab-btn" data-view="compose" aria-selected="true">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 12.5V3.5m0 0L5.8 6.7M9 3.5l3.2 3.2M3 12.5v1.8A1.2 1.2 0 0 0 4.2 15.5h9.6a1.2 1.2 0 0 0 1.2-1.2v-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    新建分发
+  </button>
+  <button class="tab-btn" data-view="progress" aria-selected="false">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6.3" stroke="currentColor" stroke-width="1.5"/><path d="M9 5.3V9l2.6 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    进度
+  </button>
+  <button class="tab-btn" data-view="history" aria-selected="false">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 4.5h12M3 9h12M3 13.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    历史
+  </button>
+  <button class="tab-btn" data-view="devices" aria-selected="false">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    设备
+  </button>
+  <button class="tab-btn" data-view="upgrade" aria-selected="false">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14.8V4.2m0 0L5.8 7.4M9 4.2l3.2 3.2M3.2 15.5h11.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    升级
+  </button>
+</nav>
+
+<!-- 确认弹层 -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="alertTitle">
+  <div class="alert">
+    <h2 id="alertTitle"></h2>
+    <p id="alertBody"></p>
+    <div class="alert-actions">
+      <button class="alert-btn" id="alertCancel">取消</button>
+      <button class="alert-btn primary" id="alertConfirm">确定</button>
+    </div>
   </div>
+</div>
 
-  <div>
-    <!-- 设备 -->
-    <section class="card">
-      <div class="card-h">
-        3. 选择接收设备
-        <span class="hint" id="devHint"></span>
-        <div class="mini">
-          <button class="ghost" onclick="pickAll(true)">全选</button>
-          <button class="ghost" onclick="pickAll(false)">清空</button>
-          <button class="ghost" onclick="pickOnline()">仅在线</button>
-        </div>
-      </div>
-      <div class="card-b" style="padding:4px 8px">
-        <div class="devlist" id="devs"></div>
-      </div>
-    </section>
-
-    <!-- 进度 -->
-    <section class="card">
-      <div class="card-h">4. 分发进度<span class="hint">仅本次打开期间，关闭主控后自动清空</span></div>
-      <div id="tasks"></div>
-    </section>
-
-    <!-- 历史 -->
-    <section class="card">
-      <div class="card-h">5. 分发历史<span class="hint">按电脑分组，长期保存</span></div>
-      <div class="history-intro">所有分发都会按电脑记录，方便随时查看。</div>
-      <div id="historyBox"></div>
-    </section>
-    <div class="footer" id="footer"></div>
-  </div>
-</main>
+<div class="toast-area" id="toastArea" aria-live="polite"></div>
 
 <script>
-var state = { agents: [], repo: [], tasks: [], host: {} };
-var selDev = new Set();     // 选中的设备 id
-var selFile = new Set();    // 选中的文件名
-var knownDev = new Set();
-var taskSigCache = { tasks: "" };
-var histSig = "";
-var collapsedGroups = new Set();
-var busy = false;
+/* ==========================================================================
+   LANPush Console · 兼容 host_main.py 现有 API，零第三方依赖
+   F16 在线率/最后在线统计 · F19 被控端版本管理与远程升级
+   ========================================================================== */
+"use strict";
+var $ = function (id) { return document.getElementById(id); };
+var state = { agents: [], repo: [], tasks: [], history: [], host: {}, version: "", release: null, upgrades: [], stats: null };
+var ui = {
+  view: "compose", selDev: new Set(), selFile: new Set(), policy: "auto",
+  taskFilter: "all", collapsed: new Set(), histQuery: "", fileQuery: "", devQuery: "", devFilter: "all",
+  live: false, busy: false, theme: "auto", fontScale: 1, notify: true,
+  upgradeScope: "outdated", upgradeRollout: "canary20", selUpgrade: new Set()
+};
+var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "", upgrade: "", targets: "" };
 
-function el(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
 function fmt(n) {
   n = Number(n) || 0;
   if (n < 1024) return n + " B";
@@ -319,122 +1194,836 @@ function fmt(n) {
   do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
   return (n >= 100 ? n.toFixed(0) : n.toFixed(1)) + " " + u[i];
 }
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-  });
+function agoText(sec) {
+  if (sec == null || isNaN(sec)) return "-";
+  if (sec < 10) return "刚刚";
+  if (sec < 60) return sec + " 秒前";
+  if (sec < 3600) return Math.floor(sec / 60) + " 分钟前";
+  if (sec < 86400) return Math.floor(sec / 3600) + " 小时前";
+  return Math.floor(sec / 86400) + " 天前";
+}
+function toast(msg, kind) {
+  var node = document.createElement("div");
+  node.className = "toast";
+  var color = kind === "bad" ? "var(--red-text)" : (kind === "ok" ? "var(--green-text)" : "var(--blue)");
+  node.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:' + color + ';flex:0 0 auto"></span><span>' + esc(msg) + '</span>';
+  $("toastArea").appendChild(node);
+  setTimeout(function () { node.classList.add("out"); setTimeout(function () { node.remove(); }, 220); }, 3200);
+}
+function notifyDone(title, body) {
+  if (!ui.notify) return;
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification(title, { body: body });
+    } else if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+  } catch (e) {}
 }
 
-/* ---------------- 轮询状态 ---------------- */
+/* ---------- 外观与文字大小 ---------- */
+function applyTheme() {
+  document.documentElement.setAttribute("data-theme", ui.theme);
+  var label = { auto: "自动", light: "浅色", dark: "深色" }[ui.theme];
+  var icon = ui.theme === "dark"
+    ? '<svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.5 12.2A6.8 6.8 0 0 1 7.8 3.5a6.8 6.8 0 1 0 8.7 8.7Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+    : (ui.theme === "light"
+      ? '<svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="3.4" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+      : '<svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="3.4" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="10" r="6.8" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2.4"/></svg>');
+  $("themeBtn").innerHTML = icon;
+  $("themeBtn").title = "外观：" + label + "（点击切换）";
+  $("themeBtn").setAttribute("aria-label", "外观：" + label + "，点击切换");
+}
+function cycleTheme() {
+  var order = ["auto", "light", "dark"];
+  ui.theme = order[(order.indexOf(ui.theme) + 1) % order.length];
+  try { localStorage.setItem("lp_theme", ui.theme); } catch (e) {}
+  applyTheme();
+}
+function applyFontScale() {
+  document.documentElement.style.setProperty("--font-scale", String(ui.fontScale));
+  $("fontScaleLabel").textContent = ui.fontScale === 1 ? "标准" : (Math.round(ui.fontScale * 100) + "%");
+}
+function cycleFontScale() {
+  ui.fontScale = ui.fontScale === 1 ? 1.12 : (ui.fontScale === 1.12 ? 1.24 : 1);
+  try { localStorage.setItem("lp_scale", String(ui.fontScale)); } catch (e) {}
+  applyFontScale();
+}
+function toggleNotify() {
+  ui.notify = !ui.notify;
+  $("notifyLabel").textContent = "完成通知：" + (ui.notify ? "开启" : "关闭");
+  try { localStorage.setItem("lp_notify", ui.notify ? "1" : "0"); } catch (e) {}
+  if (ui.notify && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  closeMenu();
+}
+
+/* ---------- 导航 ---------- */
+var VIEWS = ["compose", "progress", "history", "devices", "upgrade"];
+function showView(v) {
+  ui.view = v;
+  VIEWS.forEach(function (name) { $("view-" + name).classList.toggle("active", name === v); });
+  document.querySelectorAll(".nav-btn, .tab-btn").forEach(function (b) {
+    b.setAttribute("aria-selected", String(b.dataset.view === v));
+  });
+  $("content").scrollTop = 0;
+  closeMenu();
+}
+document.querySelectorAll(".nav-btn, .tab-btn").forEach(function (b) {
+  b.addEventListener("click", function () { showView(b.dataset.view); });
+});
+function closeMenu() {
+  $("menu").hidden = true;
+  $("menuBtn").setAttribute("aria-expanded", "false");
+}
+function toggleMenu() {
+  var open = $("menu").hidden;
+  $("menu").hidden = !open;
+  $("menuBtn").setAttribute("aria-expanded", String(open));
+}
+document.addEventListener("click", function (e) {
+  if (!e.target.closest(".menu-anchor")) closeMenu();
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") { closeMenu(); hideAlert(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); if (ui.view === "compose") distribute(); return; }
+  if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    e.preventDefault();
+    var map = { compose: "devSearch", history: "histSearch", devices: "devSearch" };
+    var target = map[ui.view];
+    if (target && $(target)) $(target).focus();
+  }
+});
+function showShortcuts() {
+  closeMenu();
+  showAlert("键盘快捷键", "⌘/Ctrl + Enter：在「新建分发」页直接开始分发\n/：聚焦搜索框（分发页、历史页、设备页）\nEsc：关闭弹层与菜单", "知道了", false, null);
+}
+
+/* ---------- 确认弹层 ---------- */
+var alertAction = null;
+function showAlert(title, body, confirmLabel, danger, action, wide) {
+  $("alertTitle").textContent = title;
+  $("alertBody").textContent = body;
+  $("alertBody").style.whiteSpace = wide ? "pre-line" : "normal";
+  $("alertConfirm").textContent = confirmLabel;
+  $("alertConfirm").className = "alert-btn " + (danger ? "destructive" : "primary");
+  alertAction = action;
+  $("overlay").classList.add("show");
+  $("alertConfirm").focus();
+}
+function hideAlert() { $("overlay").classList.remove("show"); alertAction = null; }
+$("alertCancel").onclick = hideAlert;
+$("alertConfirm").onclick = function () {
+  var fn = alertAction;
+  hideAlert();
+  if (fn) fn();
+};
+$("overlay").addEventListener("click", function (e) { if (e.target === $("overlay")) hideAlert(); });
+
+/* ---------- F16 统计计算（后端 /api/state 可直接返回 stats 覆盖） ---------- */
+function computeStats(s) {
+  var agents = s.agents || [];
+  var on = agents.filter(function (a) { return a.online; });
+  var off = agents.filter(function (a) { return !a.online; });
+  var rate = agents.length ? Math.round(on.length / agents.length * 100) : 0;
+  var lastAgo = agents.length ? Math.min.apply(null, agents.map(function (a) { return a.ago == null ? 999999 : a.ago; })) : null;
+  var oldest = off.slice().sort(function (x, y) { return (y.ago || 0) - (x.ago || 0); })[0];
+  var lowDisk = agents.filter(function (a) { return a.free > 0 && a.free < 10 * 1024 * 1024 * 1024; }).length;
+  return {
+    total: agents.length, online: on.length, offline: off.length, rate: rate,
+    lastAgo: lastAgo, oldestOffline: oldest ? oldest.name : "", oldestOfflineAgo: oldest ? oldest.ago : null,
+    lowDisk: lowDisk
+  };
+}
+function latestVersion(s) {
+  return (s.release && s.release.version) || "";
+}
+function isOutdated(a, s) {
+  var latest = latestVersion(s);
+  return !!(latest && a.ver && a.ver !== latest);
+}
+
+/* ---------- 演示数据（仅在静态预览 / 未连接主控端时使用） ---------- */
+function demoState() {
+  var names = ["设计部-01", "设计部-02", "设计部-03", "车间-台式A", "车间-台式B", "财务-01", "财务-02",
+    "前台-接待机", "会议室-投影", "仓库-分拣01", "仓库-分拣02", "研发-笔记本01", "研发-笔记本02",
+    "人事-01", "行政-01", "质检-工位1", "质检-工位2", "主管-办公机", "备用机-01", "备用机-02"];
+  var agents = names.map(function (nm, i) {
+    var on = i < 18;
+    var old = [4, 11, 18].indexOf(i) >= 0;
+    return {
+      id: "AG-" + (1000 + i), name: nm, ip: "192.168.1." + (21 + i),
+      online: on, saveDir: "D:\\LAN接收",
+      free: (i === 6 ? 6 : 180 + (i * 37) % 400) * 1024 * 1024 * 1024,
+      freeText: (i === 6 ? 6 : 180 + (i * 37) % 400) + " GB",
+      ver: old ? "1.0.1" : "1.0.3", ago: on ? 1 + (i % 4) : 240 + i * 7
+    };
+  });
+  var repo = [
+    { name: "2026年产品手册", size: 428 * 1024 * 1024, isDir: true, count: 46 },
+    { name: "培训视频合集", size: 3.6 * 1024 * 1024 * 1024, isDir: true, count: 12 },
+    { name: "新版企业视觉规范.pdf", size: 24.8 * 1024 * 1024, isDir: false, count: 1 },
+    { name: "季度报表_12月.xlsx", size: 3.2 * 1024 * 1024, isDir: false, count: 1 },
+    { name: "安装程序_v2.3.exe", size: 186 * 1024 * 1024, isDir: false, count: 1 },
+    { name: "会议室背景.png", size: 8.4 * 1024 * 1024, isDir: false, count: 1 }
+  ];
+  var total = 428 * 1024 * 1024;
+  var running = { id: "T202612241320001", createdText: "12-24 13:20:00", dir: "D:\\公司资料", status: "running", total: total,
+    labels: ["2026年产品手册"], files: [{ rel: "2026年产品手册", size: total }], agents: {} };
+  agents.slice(0, 12).forEach(function (a, i) {
+    var pct = [100, 100, 100, 88, 74, 65, 52, 41, 30, 18, 8, 0][i];
+    running.agents[a.id] = {
+      name: a.name, status: pct === 100 ? "done" : (pct === 0 ? "pending" : "running"),
+      done: Math.round(total * pct / 100), msg: ""
+    };
+  });
+  var done = { id: "T202612241015002", createdText: "12-24 10:15:02", dir: "", status: "done", total: 24.8 * 1024 * 1024,
+    labels: ["新版企业视觉规范.pdf"], files: [{ rel: "新版企业视觉规范.pdf", size: 24.8 * 1024 * 1024 }], agents: {} };
+  agents.slice(0, 8).forEach(function (a) {
+    done.agents[a.id] = { name: a.name, status: "done", done: 24.8 * 1024 * 1024, msg: "" };
+  });
+  var now = Date.now(), hist = [];
+  var files = ["新版企业视觉规范.pdf", "季度报表_12月.xlsx", "安装程序_v2.3.exe", "会议室背景.png", "2026年产品手册/封面.png"];
+  for (var i = 0; i < 34; i++) {
+    var a = agents[i % 14], t = now - (i * 3 + 1) * 3600 * 1000;
+    hist.push({
+      tid: "T-DEMO-" + i, aid: a.id, name: a.name, file: files[i % files.length],
+      status: i % 11 === 0 ? "error" : "done", size: (2 + (i * 7) % 60) * 1024 * 1024,
+      time: t / 1000, timeText: new Date(t).toLocaleString("zh-CN", { hour12: false })
+    });
+  }
+  var s = {
+    app: "LANPush", version: "1.0.2",
+    host: { url: "http://192.168.1.100:8080", repo: "C:\\LANPush\\待分发", hostname: "主控电脑-DESKTOP" },
+    agents: agents, repo: repo, tasks: [running, done], history: hist, defaultDir: "",
+    release: {
+      version: "1.0.3", size: 18.6 * 1024 * 1024,
+      sha256: "8f4e2c9a...c71b", uploadedAt: "2026-12-24 12:40",
+      notes: "优化心跳重连与断点续传；修复大文件夹刷新偶发卡顿；新增远程升级自替换与自动回滚。"
+    },
+    upgrades: [
+      { id: "U-DEMO-1", at: "12-24 12:42", version: "1.0.3", scope: "仅待升级 · 20% 灰度", status: "running",
+        rows: [
+          { aid: agents[4].id, name: agents[4].name, from: "1.0.1", status: "downloading", pct: 72, msg: "" },
+          { aid: agents[11].id, name: agents[11].name, from: "1.0.1", status: "restarting", pct: 100, msg: "等待新版本心跳" },
+          { aid: agents[18].id, name: agents[18].name, from: "1.0.1", status: "pending", pct: 0, msg: "离线，上线后补发" },
+          { aid: agents[0].id, name: agents[0].name, from: "1.0.2", status: "done", pct: 100, msg: "" }
+        ] },
+      { id: "U-DEMO-0", at: "12-20 09:15", version: "1.0.2", scope: "全部设备 · 一次性全部", status: "done",
+        rows: [
+          { aid: agents[0].id, name: agents[0].name, from: "1.0.1", status: "done", pct: 100, msg: "" },
+          { aid: agents[1].id, name: agents[1].name, from: "1.0.1", status: "done", pct: 100, msg: "" },
+          { aid: agents[2].id, name: agents[2].name, from: "1.0.1", status: "rolled_back", pct: 100, msg: "超时未上报心跳，已恢复旧版" }
+        ] }
+    ]
+  };
+  s.stats = computeStats(s);
+  return s;
+}
+function startDemo() {
+  if (ui.live) return;
+  $("previewPill").hidden = false;
+  state = demoState();
+  renderAll();
+}
+function tickDemo() {
+  if (ui.live) return;
+  var t = state.tasks && state.tasks[0];
+  if (t && t.status === "running") {
+    Object.keys(t.agents).forEach(function (aid) {
+      var st = t.agents[aid];
+      if (st.status === "running") {
+        st.done = Math.min(t.total, st.done + t.total * 0.008);
+        if (st.done >= t.total) st.status = "done";
+      }
+    });
+    sigs.task = "";
+    renderTasks();
+  }
+  var u = state.upgrades && state.upgrades[0];
+  if (u && u.status === "running") {
+    u.rows.forEach(function (r) {
+      if (r.status === "downloading") {
+        r.pct = Math.min(100, r.pct + 6);
+        if (r.pct === 100) r.status = "restarting";
+      } else if (r.status === "restarting") {
+        r.status = "done";
+        var a = (state.agents || []).filter(function (x) { return x.id === r.aid; })[0];
+        if (a) a.ver = u.version;
+      }
+    });
+    if (u.rows.every(function (r) { return ["done", "rolled_back", "failed"].indexOf(r.status) >= 0; })) u.status = "done";
+    state.stats = computeStats(state);
+    sigs.upgrade = ""; sigs.grid = ""; sigs.dev = "";
+    renderUpgrade(); renderStats(); renderDeviceGrid(); renderDevices(); renderChrome();
+  }
+}
+
+/* ---------- 状态轮询 ---------- */
 function poll() {
   fetch("/api/state", { cache: "no-store" })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { if (!r.ok) throw new Error("http"); return r.json(); })
     .then(function (s) {
+      ui.live = true;
+      $("previewPill").hidden = true;
       state = s;
-      el("url").textContent = s.host.url || "-";
-      el("footer").textContent = "主控端 " + (s.host.hostname || "") + " · 仓库 " + (s.host.repo || "") + " · v" + s.version;
-      var on = s.agents.filter(function (a) { return a.online; }).length;
-      el("onlineTxt").textContent = "在线 " + on + "/" + s.agents.length;
-      el("dot").className = "dot" + (on ? " on" : "");
-      renderDevices();
-      renderFiles();
-      renderTasks();
-      renderHistory();
-      if (!el("dir").dataset.touched && s.defaultDir) el("dir").value = s.defaultDir;
+      if (!state.stats) state.stats = computeStats(state);
+      renderAll();
     })
     .catch(function () {
-      el("dot").className = "dot";
-      el("onlineTxt").textContent = "连接已断开";
+      if (!ui.live) startDemo();
+      else {
+        $("dot").className = "status-dot";
+        $("onlineTxt").textContent = "连接已断开";
+      }
     });
 }
 
-/* ---------------- 设备 ---------------- */
-var devSig = "";
-function renderDevices() {
-  var box = el("devs");
-  if (!state.agents.length) {
-    if (devSig !== "empty") {
-      devSig = "empty";
-      box.innerHTML = '<div class="empty">还没有被控端在线。<br>把“被控端”程序装到 20 台电脑上运行即可自动出现。</div>';
-    }
-    el("devHint").textContent = "";
-    return;
-  }
-  var sig = state.agents.map(function (a) { return a.id + a.online + a.name + a.freeText; }).join("|");
-  if (sig !== devSig) {
-    devSig = sig;
-    var html = "";
-    state.agents.forEach(function (a) {
-      var chk = selDev.has(a.id) ? " checked" : "";
-      html += '<label class="dev' + (a.online ? "" : " off") + '">' +
-        '<input type="checkbox"' + chk + ' data-aid="' + esc(a.id) + '">' +
-        '<span class="nm" title="' + esc(a.name) + '">' + esc(a.name) + '</span>' +
-        '<span class="tag ' + (a.online ? "on" : "") + '">' + (a.online ? "在线" : "离线") + '</span>' +
-        '<span class="meta"><span>' + esc(a.ip || "-") + '</span><span>' + (a.free ? a.freeText : "") + '</span></span>' +
-        '</label>';
-    });
-    box.innerHTML = html;
-    Array.prototype.forEach.call(box.querySelectorAll("input[data-aid]"), function (inp) {
-      inp.addEventListener("change", function () {
-        if (inp.checked) selDev.add(inp.dataset.aid); else selDev.delete(inp.dataset.aid);
-        el("devHint").textContent = "已选 " + selDev.size + " 台";
-      });
-    });
-  }
-  el("devHint").textContent = "已选 " + selDev.size + " 台";
-  Array.prototype.forEach.call(box.querySelectorAll("input[data-aid]"), function (inp) {
-    inp.checked = selDev.has(inp.dataset.aid);
-  });
-}
-function pickAll(v) {
-  selDev.clear();
-  state.agents.forEach(function (a) { if (v) selDev.add(a.id); });
-  renderDevices();
-}
-function pickOnline() {
-  selDev.clear();
-  state.agents.forEach(function (a) { if (a.online) selDev.add(a.id); });
-  renderDevices();
+/* ---------- 渲染 ---------- */
+function renderChrome() {
+  $("url").textContent = state.host && state.host.url ? state.host.url : "-";
+  $("hostName").textContent = (state.host && state.host.hostname) || "-";
+  var repoPath = (state.host && state.host.repo) || "-";
+  $("hostRepo").textContent = repoPath;
+  $("hostRepo").title = repoPath;
+  $("repoAddrLabel").textContent = repoPath === "-" ? "-" : repoPath.replace(/\\/g, "/").split("/").filter(Boolean).pop();
+  $("repoAddrBtn").title = "点击复制仓库地址：" + repoPath;
+  $("hostVer").textContent = "v" + (state.version || "-");
+  var st = state.stats || computeStats(state);
+  $("onlineTxt").textContent = "在线 " + st.online + "/" + st.total;
+  $("dot").className = "status-dot" + (st.online ? " on" : "");
+  $("composeOnlineBadge").textContent = "在线 " + st.online + "/" + st.total;
+  $("composeOnlineBadge").className = "badge " + (st.online ? "on" : "off");
+  $("composeRateBadge").textContent = "在线率 " + st.rate + "%";
+  var outdated = (state.agents || []).filter(function (a) { return isOutdated(a, state); }).length;
+  var uc = $("navUpgradeCount");
+  uc.hidden = !outdated;
+  uc.textContent = String(outdated);
+  var cb = $("composeUpgradeBadge");
+  cb.hidden = !outdated;
+  cb.textContent = "待升级 " + outdated + " 台";
+  $("navDevCount").textContent = String(st.total);
+  $("navTaskCount").textContent = String((state.tasks || []).length);
+  $("repoBadge").textContent = "仓库 " + (state.repo || []).length + " 项";
+  if (!ui.live) return;
+  if (!$("dir").dataset.touched && state.defaultDir) $("dir").value = state.defaultDir;
 }
 
-/* ---------------- 文件 ---------------- */
-var fileSig = "";
+var ICON_FILE = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 2.5h6.2L15.5 6.8V17a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" fill="var(--bg-fill)" stroke="var(--label-secondary)" stroke-width="1.2" stroke-linejoin="round"/><path d="M11 2.5v4.5h4.5" stroke="var(--label-secondary)" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+var ICON_DIR = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.5 5.2c0-.7.6-1.2 1.2-1.2h3.6l1.6 1.8h7.4c.7 0 1.2.5 1.2 1.2v8.8c0 .7-.5 1.2-1.2 1.2H3.7c-.6 0-1.2-.5-1.2-1.2V5.2Z" fill="var(--orange-tint)" stroke="var(--orange-text)" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+var ICON_MONITOR = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="2.4" y="3.4" width="15.2" height="10.4" rx="1.7" stroke="currentColor" stroke-width="1.4"/><path d="M7 16.6h6M10 13.8v2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+
+/* F30 按扩展名显示彩色文件图标 */
+function fileIcon(name, isDir) {
+  if (isDir) return ICON_DIR;
+  var ext = String(name || "").split(".").pop().toLowerCase();
+  var color = "var(--label-secondary)", bg = "var(--bg-fill)", tag = "";
+  if (["pdf"].indexOf(ext) >= 0) { color = "var(--red-text)"; bg = "var(--red-tint)"; tag = "PDF"; }
+  else if (["xls", "xlsx", "csv"].indexOf(ext) >= 0) { color = "var(--green-text)"; bg = "var(--green-tint)"; tag = "XLS"; }
+  else if (["doc", "docx", "txt", "md"].indexOf(ext) >= 0) { color = "var(--blue)"; bg = "var(--blue-tint)"; tag = "DOC"; }
+  else if (["exe", "msi", "bat", "ps1"].indexOf(ext) >= 0) { color = "var(--blue)"; bg = "var(--blue-tint)"; tag = "EXE"; }
+  else if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"].indexOf(ext) >= 0) { color = "var(--purple)"; bg = "var(--purple-tint)"; tag = "IMG"; }
+  else if (["zip", "rar", "7z", "tar", "gz"].indexOf(ext) >= 0) { color = "var(--orange-text)"; bg = "var(--orange-tint)"; tag = "ZIP"; }
+  else if (["mp4", "mov", "avi", "mkv", "mp3", "wav"].indexOf(ext) >= 0) { color = "var(--purple)"; bg = "var(--purple-tint)"; tag = "AV"; }
+  if (!tag) return ICON_FILE;
+  return '<span style="width:22px;height:22px;border-radius:6px;background:' + bg + ';color:' + color +
+    ';font-size:0.5625rem;font-weight:800;display:flex;align-items:center;justify-content:center;letter-spacing:-0.02em" aria-hidden="true">' + tag + '</span>';
+}
+
 function renderFiles() {
-  var box = el("files");
-  el("repoHint").textContent = "仓库 " + state.repo.length + " 项";
-  var sig = state.repo.map(function (f) { return f.name + f.size; }).join("|");
-  if (sig !== fileSig) {
-    fileSig = sig;
-    if (!state.repo.length) {
-      box.innerHTML = '<div class="empty">仓库是空的，拖文件进来或点“打开文件夹”复制进去</div>';
+  var box = $("files"), list = state.repo || [], q = ui.fileQuery.trim().toLowerCase();
+  var shown = q ? list.filter(function (f) { return String(f.name).toLowerCase().indexOf(q) >= 0; }) : list;
+  var sig = shown.map(function (f) { return f.name + "|" + f.size + "|" + f.count + "|" + ui.selFile.has(f.name); }).join("~");
+  if (sig !== sigs.file) {
+    sigs.file = sig;
+    if (!shown.length) {
+      box.innerHTML = emptyHtml(q ? "没有匹配的文件" : "仓库还是空的", q ? "试试其他关键词。" : "把文件拖到上方，或点「打开文件夹」把整个文件夹复制进待分发目录。");
     } else {
-      var html = "";
-      state.repo.forEach(function (f) {
-        var icon = f.isDir
-          ? '<svg class="fi" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.6 3.4h4.2l1.5 1.9h7.1v7.9H1.6z" fill="#fdf3e3" stroke="#d98207" stroke-width="1.2" stroke-linejoin="round"/></svg>'
-          : '<svg class="fi" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3.4 1.6h6l3.8 3.8v9H3.4z" fill="#f4f6f8" stroke="#b6bec9" stroke-width="1.1" stroke-linejoin="round"/></svg>';
-        var meta = f.isDir ? (fmt(f.size) + " · " + (f.count || 0) + " 个文件") : fmt(f.size);
-        html += '<label class="fitem' + (f.isDir ? " isdir" : "") + '"><input type="checkbox" data-name="' + esc(f.name) + '">' +
-          icon +
-          '<span class="fname" title="' + esc(f.name) + '">' + esc(f.name) + '</span>' +
-          '<span class="fsize">' + meta + '</span></label>';
-      });
-      box.innerHTML = html;
-      Array.prototype.forEach.call(box.querySelectorAll("input[data-name]"), function (inp) {
+      box.innerHTML = shown.map(function (f) {
+        var meta = f.isDir ? fmt(f.size) + " · " + (f.count || 0) + " 项" : fmt(f.size);
+        return '<label class="row-item" title="' + esc(f.name) + '">' +
+          '<input class="check" type="checkbox" data-file="' + esc(f.name) + '"' + (ui.selFile.has(f.name) ? " checked" : "") + '>' +
+          '<span class="row-icon">' + fileIcon(f.name, f.isDir) + '</span>' +
+          '<span class="row-main"><span class="row-title">' + esc(f.name) + '</span></span>' +
+          '<span class="row-trail t-cap secondary tabular">' + esc(meta) + '</span></label>';
+      }).join("");
+      box.querySelectorAll("input[data-file]").forEach(function (inp) {
         inp.addEventListener("change", function () {
-          if (inp.checked) selFile.add(inp.dataset.name); else selFile.delete(inp.dataset.name);
+          if (inp.checked) ui.selFile.add(inp.dataset.file); else ui.selFile.delete(inp.dataset.file);
+          sigs.file = "";
+          updateSelectionSummary();
         });
       });
     }
   }
-  Array.prototype.forEach.call(box.querySelectorAll("input[data-name]"), function (inp) {
-    inp.checked = selFile.has(inp.dataset.name);
+  $("fileSelCount").textContent = "已选 " + ui.selFile.size + " 项";
+}
+function emptyHtml(title, desc) {
+  return '<div class="empty-state"><div class="empty-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h3l2 2.2h6A2.5 2.5 0 0 1 20 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-10Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></div><strong>' + esc(title) + '</strong><p>' + esc(desc) + '</p></div>';
+}
+
+function renderDevices() {
+  var box = $("devs"), list = state.agents || [], q = ui.devQuery.trim().toLowerCase();
+  var shown = list.filter(function (a) {
+    if (q && String(a.name || "").toLowerCase().indexOf(q) < 0 && String(a.ip || "").toLowerCase().indexOf(q) < 0) return false;
+    if (ui.devFilter === "online" && !a.online) return false;
+    if (ui.devFilter === "upgrade" && !isOutdated(a, state)) return false;
+    return true;
+  });
+  var sig = shown.map(function (a) { return [a.id, a.online, a.name, a.ip, a.freeText, a.ver, a.ago, ui.selDev.has(a.id)].join("~"); }).join("|");
+  if (sig !== sigs.dev) {
+    sigs.dev = sig;
+    if (!shown.length) {
+      box.innerHTML = emptyHtml("没有符合条件的设备", "调整搜索或筛选条件，或运行被控端等待自动发现。");
+    } else {
+      box.innerHTML = shown.map(function (a) {
+        var low = a.free > 0 && a.free < 10 * 1024 * 1024 * 1024;
+        var sub = [a.ip || "-", a.freeText ? ("可用 " + a.freeText) : "", a.ver ? ("v" + a.ver) : ""].filter(Boolean).join(" · ");
+        var trail = '<span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span>';
+        if (isOutdated(a, state)) trail += '<span class="badge warn" title="有新版本可推送">待升级</span>';
+        if (low) trail += '<span class="badge warn" title="剩余空间不足 10 GB">空间低</span>';
+        return '<label class="row-item' + (a.online ? "" : " off") + '">' +
+          '<input class="check" type="checkbox" data-aid="' + esc(a.id) + '"' + (ui.selDev.has(a.id) ? " checked" : "") + '>' +
+          '<span class="row-icon" style="color:var(--label-secondary)">' + ICON_MONITOR + '</span>' +
+          '<span class="row-main"><span class="row-title">' + esc(a.name || a.id) + '</span><span class="row-sub tabular">' + esc(sub) + ' · ' + esc(agoText(a.ago)) + '</span></span>' +
+          '<span class="row-trail">' + trail + '</span></label>';
+      }).join("");
+      box.querySelectorAll("input[data-aid]").forEach(function (inp) {
+        inp.addEventListener("change", function () {
+          if (inp.checked) ui.selDev.add(inp.dataset.aid); else ui.selDev.delete(inp.dataset.aid);
+          sigs.dev = "";
+          updateSelectionSummary();
+        });
+      });
+    }
+  }
+  updateSelectionSummary();
+}
+function updateSelectionSummary() {
+  $("devHint").textContent = "已选 " + ui.selDev.size + " 台";
+  var nf = ui.selFile.size, nd = ui.selDev.size;
+  var btn = $("go");
+  btn.disabled = nf === 0 || nd === 0 || ui.busy;
+  $("goText").textContent = (nf && nd) ? ("开始分发 · " + nf + " 项 → " + nd + " 台") : "开始分发";
+  var off = (state.agents || []).filter(function (a) { return ui.selDev.has(a.id) && !a.online; }).length;
+  $("offlineCallout").hidden = !(off && nd);
+  if (off && nd) $("offlineText").textContent = "已选设备中有 " + off + " 台当前离线，任务会保留，上线后自动补传。";
+  var bytes = (state.repo || []).reduce(function (s, f) { return ui.selFile.has(f.name) ? s + (Number(f.size) || 0) : s; }, 0);
+  var policyName = { auto: "自动加序号", overwrite: "覆盖同名", skip: "已存在跳过" }[ui.policy];
+  $("composeSummary").innerHTML =
+    '<span>内容 <b>' + nf + ' 项</b> · <b>' + fmt(bytes) + '</b></span>' +
+    '<span class="cs-sep"></span>' +
+    '<span>设备 <b>' + nd + ' 台</b>（在线 <b>' + (nd - off) + '</b> / 离线 <b>' + off + '</b>）</span>' +
+    '<span class="cs-sep"></span>' +
+    '<span>同名 <b>' + policyName + '</b></span>';
+}
+
+function statusText(st) {
+  return { pending: "等待对方连接", running: "传输中", done: "已完成", error: "失败", partial: "部分失败", failed: "失败", cancelled: "已取消" }[st] || "等待中";
+}
+function badgeClass(st) {
+  return { done: "done", partial: "partial", failed: "failed", cancelled: "cancelled", error: "failed", running: "running" }[st] || "";
+}
+function renderTaskCard(t, compact) {
+  var labels = t.labels || (t.files || []).map(function (f) { return f.rel || f.name; });
+  var fnames = labels.length > 3 ? labels.slice(0, 2).join("、") + " 等 " + labels.length + " 项" : labels.join("、");
+  var active = t.status === "running" || t.status === "pending";
+  var rows = Object.keys(t.agents || {}).map(function (aid) {
+    var st = t.agents[aid];
+    var pct = st.status === "done" ? 100 : (t.total ? Math.min(99.5, (st.done || 0) / t.total * 100) : 0);
+    var barCls = st.status === "done" ? " ok" : (st.status === "error" ? " bad" : "");
+    var txt = st.status === "done" ? "已完成"
+      : (st.status === "error" ? (st.msg || "失败")
+      : (st.status === "running" ? fmt(st.done) + " / " + fmt(t.total) : "等待连接"));
+    var txtCls = st.status === "done" ? " ok" : (st.status === "error" ? " err" : "");
+    return '<div class="prog-row">' +
+      '<span class="pn" title="' + esc(st.name || aid) + '">' + esc(st.name || aid) + '</span>' +
+      '<span class="bar' + barCls + '"><i style="transform:scaleX(' + (pct / 100).toFixed(4) + ')"></i></span>' +
+      '<span class="ps' + txtCls + '" title="' + esc(txt) + '">' + esc(txt) + '</span></div>';
+  }).join("");
+  return '<div class="task-card">' +
+    '<div class="task-head">' +
+      '<span class="task-title tabular">' + esc(t.createdText || "") + '</span>' +
+      '<span class="badge ' + badgeClass(t.status) + '">' + esc(statusText(t.status)) + '</span>' +
+      '<span class="task-meta truncate" title="' + esc(fnames) + ' → ' + esc(t.dir || "被控端默认目录") + '">' + esc(fnames) + ' → ' + esc(t.dir || "默认目录") + '</span>' +
+      '<span class="spacer"></span>' +
+      '<span class="task-meta tabular">' + fmt(t.total) + ' · ' + (t.files || []).length + ' 文件</span>' +
+      (active ? '<button class="text-btn danger" data-cancel="' + esc(t.id) + '">取消</button>' : '') +
+    '</div><div class="task-rows">' + (rows || '<div class="empty-state" style="padding:14px">暂无设备进度</div>') + '</div></div>';
+}
+function renderTasks() {
+  var tasks = state.tasks || [];
+  var sig = tasks.map(function (t) {
+    return t.id + "|" + t.status + "|" + Object.keys(t.agents || {}).map(function (a) {
+      var st = t.agents[a]; return a + ":" + st.status + ":" + Math.round((st.done || 0) / 1024 / 1024);
+    }).join(",");
+  }).join("~");
+  if (sig === sigs.task) return;
+  sigs.task = sig;
+  var top = tasks[0];
+  $("liveTasks").innerHTML = tasks.length ? renderTaskCard(top, true) : emptyHtml("暂无正在进行的分发", "开始分发后，每台设备的实时进度会显示在这里。");
+  $("liveTaskMeta").textContent = top ? (statusText(top.status) + " · " + Object.keys(top.agents || {}).length + " 台") : "暂无进行中的任务";
+  var filtered = tasks.filter(function (t) {
+    if (ui.taskFilter === "all") return true;
+    if (ui.taskFilter === "running") return t.status === "running" || t.status === "pending";
+    if (ui.taskFilter === "done") return t.status === "done";
+    return ["error", "failed", "partial", "cancelled"].indexOf(t.status) >= 0;
+  });
+  var tf = $("taskFilter");
+  tf.style.setProperty("--seg-index", ["all", "running", "done", "failed"].indexOf(ui.taskFilter));
+  tf.querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.filter === ui.taskFilter)); });
+  $("allTasks").innerHTML = filtered.length
+    ? filtered.map(function (t) { return renderTaskCard(t, false); }).join("")
+    : emptyHtml("没有符合条件的任务", "切换筛选条件，或新建一次分发。");
+  $("allTasks").querySelectorAll("[data-cancel]").forEach(function (b) {
+    b.onclick = function () { cancelTask(b.dataset.cancel); };
+  });
+  $("liveTasks").querySelectorAll("[data-cancel]").forEach(function (b) {
+    b.onclick = function () { cancelTask(b.dataset.cancel); };
   });
 }
 
-/* ---------------- 上传 ---------------- */
-var drop = el("drop"), picker = el("picker");
+function renderHistory() {
+  var list = state.history || [], q = ui.histQuery.trim().toLowerCase();
+  var live = {};
+  (state.agents || []).forEach(function (a) { live[a.id] = a; });
+  var groups = {};
+  list.forEach(function (r) {
+    var aid = r.aid || "-", a = live[aid];
+    var nm = (a && a.name) || r.name || aid;
+    if (q && nm.toLowerCase().indexOf(q) < 0 && String(r.file || "").toLowerCase().indexOf(q) < 0) return;
+    if (!groups[aid]) groups[aid] = { aid: aid, name: nm, online: a ? a.online : false, items: [] };
+    if (a && a.name) groups[aid].name = a.name;
+    if (a) groups[aid].online = a.online;
+    groups[aid].items.push(r);
+  });
+  var arr = Object.keys(groups).map(function (k) { return groups[k]; });
+  arr.sort(function (x, y) { return String(x.name).localeCompare(String(y.name), "zh-CN", { numeric: true }); });
+  var cnt = arr.reduce(function (s, g) { return s + g.items.length; }, 0);
+  $("histCount").textContent = q ? ("找到 " + cnt + " 条记录 · " + arr.length + " 台电脑") : (cnt + " 条记录 · " + arr.length + " 台电脑");
+  var sig = arr.map(function (g) {
+    return g.aid + ":" + g.online + ":" + ui.collapsed.has(g.aid) + ":" + g.items.map(function (r) { return r.file + r.status + r.time; }).join(",");
+  }).join("|");
+  if (sig === sigs.hist) return;
+  sigs.hist = sig;
+  if (!arr.length) {
+    $("historyBox").innerHTML = emptyHtml(q ? "没有匹配的记录" : "还没有传输记录", q ? "试试其他电脑名或文件名。" : "完成分发后，每台电脑接收过的文件会按电脑分组保存在这里。");
+    return;
+  }
+  $("historyBox").innerHTML = arr.map(function (g) {
+    g.items.sort(function (x, y) { return (y.time || 0) - (x.time || 0); });
+    var collapsed = ui.collapsed.has(g.aid);
+    var rows = g.items.map(function (r) {
+      var ok = r.status === "done";
+      return '<tr>' +
+        '<td class="hist-file" title="' + esc(r.file) + '">' + esc(r.file) + '</td>' +
+        '<td class="hist-time tabular" title="' + esc(r.timeText || "") + '">' + esc(r.timeText || "-") + '</td>' +
+        '<td class="hist-size tabular">' + (r.size ? fmt(r.size) : "-") + '</td>' +
+        '<td><span class="badge ' + (ok ? "done" : "failed") + '">' + (ok ? "成功" : "失败") + '</span></td></tr>';
+    }).join("");
+    return '<div class="hist-group' + (collapsed ? " collapsed" : "") + '">' +
+      '<button class="hist-head" data-toggle="' + esc(g.aid) + '" aria-expanded="' + (!collapsed) + '">' +
+        '<svg class="chevron" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '<span style="color:var(--blue);display:flex">' + ICON_MONITOR + '</span>' +
+        '<span class="t-head truncate">' + esc(g.name) + '</span>' +
+        '<span class="badge ' + (g.online ? "on" : "off") + '">' + (g.online ? "在线" : "离线") + '</span>' +
+        '<span class="spacer"></span><span class="t-cap secondary tabular">' + g.items.length + ' 条记录</span>' +
+      '</button><div class="hist-body"><table class="hist-table"><colgroup><col><col class="col-time"><col class="col-size"><col class="col-res"></colgroup>' +
+      '<thead><tr><th>文件</th><th>最近分发</th><th>大小</th><th>结果</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+  }).join("");
+  $("historyBox").querySelectorAll("[data-toggle]").forEach(function (b) {
+    b.onclick = function () {
+      var aid = b.dataset.toggle;
+      if (ui.collapsed.has(aid)) ui.collapsed.delete(aid); else ui.collapsed.add(aid);
+      sigs.hist = "";
+      renderHistory();
+    };
+  });
+}
+function exportHistoryCSV() {
+  var rows = [["电脑名", "文件", "时间", "大小(字节)", "结果"]];
+  (state.history || []).forEach(function (r) {
+    rows.push([r.name || r.aid || "", r.file || "", r.timeText || "", r.size || 0, r.status === "done" ? "成功" : "失败"]);
+  });
+  var csv = "\ufeff" + rows.map(function (r) {
+    return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(",");
+  }).join("\r\n");
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "LANPush-分发历史-" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  toast("已导出 " + (rows.length - 1) + " 条历史记录", "ok");
+}
+
+/* F16 统计条与设备卡片 */
+function renderStats() {
+  var st = state.stats || computeStats(state);
+  var sig = JSON.stringify(st);
+  if (sig === sigs.stats) return;
+  sigs.stats = sig;
+  $("devStats").innerHTML =
+    '<div class="stat-tile"><div class="stat-label"><span class="status-dot' + (st.online ? " on" : "") + '"></span>在线 / 总数</div>' +
+      '<div class="stat-value">' + st.online + ' <span class="secondary" style="font-size:1rem;font-weight:500">/ ' + st.total + '</span></div>' +
+      '<div class="stat-sub">离线 ' + st.offline + ' 台 · 离线设备上线后自动补传</div></div>' +
+    '<div class="stat-tile"><div class="stat-label">在线率</div>' +
+      '<div class="stat-value">' + st.rate + '%</div>' +
+      '<div class="bar' + (st.rate >= 80 ? " ok" : (st.rate >= 50 ? " partial" : " bad")) + '"><i style="transform:scaleX(' + (st.rate / 100).toFixed(3) + ')"></i></div></div>' +
+    '<div class="stat-tile"><div class="stat-label">最近一次心跳</div>' +
+      '<div class="stat-value">' + esc(agoText(st.lastAgo)) + '</div>' +
+      '<div class="stat-sub">健康阈值：60 秒内有心跳视为在线</div></div>' +
+    '<div class="stat-tile"><div class="stat-label">异常提醒</div>' +
+      '<div class="stat-value">' + (st.lowDisk + (st.oldestOfflineAgo > 3600 ? 1 : 0)) + ' <span class="secondary" style="font-size:1rem;font-weight:500">项</span></div>' +
+      '<div class="stat-sub">' + (st.lowDisk ? ("低空间 " + st.lowDisk + " 台 · ") : "") +
+      (st.oldestOffline ? ("最久离线：" + esc(st.oldestOffline) + " " + esc(agoText(st.oldestOfflineAgo))) : "无长期离线设备") + '</div></div>';
+}
+function renderDeviceGrid() {
+  var list = state.agents || [];
+  var sig = list.map(function (a) { return [a.id, a.online, a.name, a.ip, a.saveDir, a.freeText, a.ver, a.ago, isOutdated(a, state)].join("~"); }).join("|");
+  if (sig === sigs.grid) return;
+  sigs.grid = sig;
+  if (!list.length) {
+    $("devGrid").innerHTML = emptyHtml("暂无设备", "运行被控端后会自动出现在这里。");
+    return;
+  }
+  var latest = latestVersion(state);
+  $("devGrid").innerHTML = list.map(function (a) {
+    var old = isOutdated(a, state);
+    var low = a.free > 0 && a.free < 10 * 1024 * 1024 * 1024;
+    var verHtml = '<div><span>版本 / 最后在线</span><b>' + esc(a.ver || "-") + ' · ' + esc(agoText(a.ago)) + '</b></div>';
+    if (old) verHtml += '<div><span>升级状态</span><b style="color:var(--orange-text)">待升级 → v' + esc(latest) + '</b></div>';
+    return '<div class="dev-card' + (a.online ? "" : " off") + '">' +
+      '<div class="dev-card-top"><div class="dev-avatar">' + ICON_MONITOR + '</div>' +
+      '<div style="min-width:0;flex:1"><div class="dev-card-name" title="' + esc(a.name) + '">' + esc(a.name || a.id) + '</div>' +
+      '<div class="dev-card-ip">' + esc(a.ip || "-") + '</div></div>' +
+      '<span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span></div>' +
+      '<div class="dev-card-meta">' +
+      '<div><span>接收目录</span><b title="' + esc(a.saveDir || "") + '">' + esc(a.saveDir || "-") + '</b></div>' +
+      '<div><span>可用空间</span><b' + (low ? ' style="color:var(--orange-text)"' : '') + '>' + esc(a.freeText || "-") + (low ? " · 不足" : "") + '</b></div>' +
+      verHtml +
+      '</div>' +
+      (old ? '<div class="dev-card-actions"><button class="text-btn" data-upgrade-one="' + esc(a.id) + '">升级到 v' + esc(latest) + '</button></div>' : '') +
+      '</div>';
+  }).join("");
+  $("devGrid").querySelectorAll("[data-upgrade-one]").forEach(function (b) {
+    b.onclick = function () { askPushUpgrade([b.dataset.upgradeOne]); };
+  });
+}
+
+/* F19 版本与升级 */
+function renderUpgrade() {
+  var rel = state.release;
+  $("releaseBanner").innerHTML = rel
+    ? '<div class="rel-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.8 8.2M12 4l4.2 4.2M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
+      '<div class="rel-main"><h2>当前升级包 · LANPush-Agent v' + esc(rel.version) + '</h2>' +
+      '<p>' + esc(rel.notes || "主控端已就绪的新版被控端安装包") + '</p>' +
+      '<div class="release-meta"><span class="badge tabular">' + fmt(rel.size) + '</span>' +
+      '<span class="badge tabular">SHA-256 ' + esc(rel.sha256 || "-") + '</span>' +
+      '<span class="badge tabular">发布于 ' + esc(rel.uploadedAt || "-") + '</span></div></div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;min-width:162px">' +
+      '<input class="input" id="releaseVer" placeholder="版本号 如 1.0.4" aria-label="新版本号" style="min-height:34px;font-size:0.8125rem">' +
+      '<button class="primary-btn auto" style="width:100%" onclick="publishRelease()">发布新版本 exe</button></div>' +
+      '<input type="file" id="relPicker" accept=".exe" class="sr-only" aria-label="选择新版被控端 exe">'
+    : '<div class="rel-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.8 8.2M12 4l4.2 4.2M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
+      '<div class="rel-main"><h2>尚未发布升级包</h2><p>上传新版 LANPush-Agent.exe，主控端将自动计算 SHA-256 并在心跳中向被控端下发更新。</p></div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;min-width:162px">' +
+      '<input class="input" id="releaseVer" placeholder="版本号 如 1.0.4" aria-label="新版本号" style="min-height:34px;font-size:0.8125rem">' +
+      '<button class="primary-btn auto" style="width:100%" onclick="publishRelease()">发布新版本 exe</button></div>' +
+      '<input type="file" id="relPicker" accept=".exe" class="sr-only" aria-label="选择新版被控端 exe">';
+  var rp = $("relPicker");
+  if (rp) rp.onchange = function () { if (rp.files.length) uploadRelease(rp.files[0]); rp.value = ""; };
+
+  var agents = state.agents || [], latest = latestVersion(state);
+  var buckets = {};
+  agents.forEach(function (a) { var v = a.ver || "未知"; buckets[v] = (buckets[v] || 0) + 1; });
+  var keys = Object.keys(buckets).sort(function (x, y) { return y.localeCompare(x, "zh-CN", { numeric: true }); });
+  var outdated = agents.filter(function (a) { return isOutdated(a, state); }).length;
+  $("verDistHint").textContent = agents.length + " 台 · " + keys.length + " 个版本" + (outdated ? (" · " + outdated + " 台待升级") : " · 全部最新");
+  $("versionBars").innerHTML = keys.map(function (v) {
+    var pct = agents.length ? Math.round(buckets[v] / agents.length * 100) : 0;
+    var isLatest = v === latest;
+    return '<div class="vb-row"><span class="tabular" style="font-weight:600">v' + esc(v) + '</span>' +
+      '<span class="bar' + (isLatest ? " ok" : " partial") + '"><i style="transform:scaleX(' + (pct / 100).toFixed(3) + ')"></i></span>' +
+      '<span class="tabular secondary" style="text-align:right">' + buckets[v] + ' 台</span></div>';
+  }).join("") + '<div class="vb-total">' + (latest ? ("最新目标版本 v" + esc(latest) + "；旧版设备可通过心跳自动补发升级。") : "发布升级包后即可查看版本分布。") + '</div>';
+
+  var targets = upgradeTargets();
+  var pct = ui.upgradeRollout === "canary20" ? 20 : (ui.upgradeRollout === "canary50" ? 50 : 100);
+  var count = ui.upgradeScope === "manual" ? ui.selUpgrade.size : Math.max(1, Math.ceil(targets.length * pct / 100));
+  $("upgradeSummary").textContent = rel ? ("目标 v" + rel.version + " · 预计本批推送 " + Math.min(count, targets.length || count) + " / " + targets.length + " 台") : "请先发布升级包";
+  $("pushUpgradeBtn").disabled = !rel || !targets.length;
+  $("manualUpgradeBox").hidden = ui.upgradeScope !== "manual";
+  $("upgradeSelHint").textContent = "已选 " + ui.selUpgrade.size + " 台";
+  var tSig = ui.upgradeScope + "|" + ui.selUpgrade.size + "|" + agents.map(function (a) { return a.id + a.ver; }).join(",");
+  if (tSig !== sigs.targets) {
+    sigs.targets = tSig;
+    $("upgradeTargets").innerHTML = agents.map(function (a) {
+      return '<label class="row-item' + (a.online ? "" : " off") + '">' +
+        '<input class="check" type="checkbox" data-uid="' + esc(a.id) + '"' + (ui.selUpgrade.has(a.id) ? " checked" : "") + '>' +
+        '<span class="row-icon" style="color:var(--label-secondary)">' + ICON_MONITOR + '</span>' +
+        '<span class="row-main"><span class="row-title">' + esc(a.name || a.id) + '</span><span class="row-sub tabular">v' + esc(a.ver || "-") + ' · ' + esc(agoText(a.ago)) + '</span></span>' +
+        '<span class="row-trail"><span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span></span></label>';
+    }).join("");
+    $("upgradeTargets").querySelectorAll("input[data-uid]").forEach(function (inp) {
+      inp.onchange = function () {
+        if (inp.checked) ui.selUpgrade.add(inp.dataset.uid); else ui.selUpgrade.delete(inp.dataset.uid);
+        sigs.targets = ""; sigs.upgrade = "";
+        renderUpgrade();
+      };
+    });
+  }
+
+  var ups = state.upgrades || [];
+  var uSig = JSON.stringify(ups);
+  if (uSig !== sigs.upgrade) {
+    sigs.upgrade = uSig;
+    $("upgradeTaskHint").textContent = ups.length ? (ups.length + " 次推送") : "暂无升级记录";
+    $("upgradeTasks").innerHTML = ups.length ? ups.map(function (u) {
+      var rows = u.rows.map(function (r) {
+        var st = { pending: "等待中", downloading: "下载中", restarting: "等待重启", done: "已升级", rolled_back: "已回滚", failed: "失败" }[r.status] || r.status;
+        var cls = { done: "done", rolled_back: "partial", failed: "failed", downloading: "running", restarting: "running" }[r.status] || "";
+        return '<tr><td style="font-weight:600">' + esc(r.name || r.aid) + '</td>' +
+          '<td class="tabular secondary">v' + esc(r.from || "-") + ' → v' + esc(u.version) + '</td>' +
+          '<td><div class="upgrade-inline"><span class="bar' + (r.status === "done" ? " ok" : (cls === "partial" ? " partial" : (cls === "failed" ? " bad" : ""))) + '"><i style="transform:scaleX(' + ((r.pct || 0) / 100).toFixed(3) + ')"></i></span>' +
+          '<span class="tabular secondary" style="min-width:32px">' + (r.pct || 0) + '%</span></div></td>' +
+          '<td><span class="badge ' + cls + '">' + esc(st) + '</span></td>' +
+          '<td class="secondary">' + esc(r.msg || "") + '</td></tr>';
+      }).join("");
+      return '<div style="border-bottom:1px solid var(--separator)">' +
+        '<div class="task-head"><span class="task-title tabular">' + esc(u.at || "") + '</span>' +
+        '<span class="badge ' + (u.status === "running" ? "running" : "done") + '">' + (u.status === "running" ? "进行中" : "已结束") + '</span>' +
+        '<span class="task-meta">v' + esc(u.version) + ' · ' + esc(u.scope || "") + '</span>' +
+        '<span class="spacer"></span><span class="task-meta tabular">' + u.rows.length + ' 台</span></div>' +
+        '<table class="upgrade-table"><thead><tr><th style="width:170px">设备</th><th style="width:140px">版本</th><th>进度</th><th style="width:100px">状态</th><th>说明</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }).join("") : emptyHtml("还没有升级记录", "发布新版被控端并点击「推送升级」后，每台设备的下载、重启与回滚状态会显示在这里。");
+  }
+}
+function upgradeTargets() {
+  var agents = state.agents || [];
+  if (ui.upgradeScope === "manual") return agents.filter(function (a) { return ui.selUpgrade.has(a.id); });
+  if (ui.upgradeScope === "all") return agents.slice();
+  return agents.filter(function (a) { return isOutdated(a, state); });
+}
+function setUpgradeScope(v) {
+  ui.upgradeScope = v;
+  $("upgradeScopeSeg").style.setProperty("--seg-index", ["outdated", "all", "manual"].indexOf(v));
+  $("upgradeScopeSeg").querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.scope === v)); });
+  sigs.upgrade = "";
+  renderUpgrade();
+}
+function setUpgradeRollout(v) {
+  ui.upgradeRollout = v;
+  $("upgradeRolloutSeg").style.setProperty("--seg-index", ["canary20", "canary50", "all"].indexOf(v));
+  $("upgradeRolloutSeg").querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.rollout === v)); });
+  sigs.upgrade = "";
+  renderUpgrade();
+}
+function publishRelease() { $("relPicker").click(); }
+function uploadRelease(file) {
+  if (!ui.live) {
+    toast("预览模式：已模拟发布升级包 " + file.name + "（" + fmt(file.size) + "）", "ok");
+    $("upgradeTip").textContent = "预览模式：已模拟发布 " + file.name + "；生成软件时由主控端计算 SHA-256 并落盘。";
+    return;
+  }
+  var ver = ($("releaseVer") && $("releaseVer").value.trim()) || "";
+  var qs = [];
+  if (ver) qs.push("version=" + encodeURIComponent(ver));
+  qs.push("filename=" + encodeURIComponent(file.name));
+  $("upgradeTip").textContent = "正在上传并计算 SHA-256…";
+  fetch("/api/release/upload?" + qs.join("&"), { method: "POST", body: file })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d.error) return $("upgradeTip").textContent = d.error;
+      $("upgradeTip").textContent = "已发布 v" + (d.release && d.release.version || "") + "，SHA-256 " + (d.release && d.release.sha256 || "");
+      toast("新版本已发布", "ok"); poll();
+    }).catch(function () { $("upgradeTip").textContent = "上传失败，请检查主控端是否支持远程升级"; });
+}
+function askPushUpgrade(onlyIds) {
+  var targets = onlyIds
+    ? (state.agents || []).filter(function (a) { return onlyIds.indexOf(a.id) >= 0; })
+    : upgradeTargets();
+  if (!targets.length) return toast("没有需要升级的设备", "bad");
+  var pct = ui.upgradeRollout === "canary20" ? 20 : (ui.upgradeRollout === "canary50" ? 50 : 100);
+  var batch = onlyIds ? targets.length : Math.max(1, Math.ceil(targets.length * pct / 100));
+  var ver = latestVersion(state);
+  showAlert("确认推送被控端升级？",
+    "将向本批 " + Math.min(batch, targets.length) + " / " + targets.length + " 台设备下发 LANPush-Agent v" + ver + "。\n" +
+    "被控端会自动下载、校验 SHA-256、退出自替换并重启；若 60 秒内未上报新版本心跳，将自动回滚旧版。\n" +
+    "离线设备会在上线后的首次心跳收到更新。",
+    "开始推送", false, function () { pushUpgrade(targets.slice(0, batch), ver, (onlyIds ? "单台指定" : ({ outdated: "仅待升级", all: "全部设备", manual: "手动勾选" }[ui.upgradeScope])) + " · " + (onlyIds ? "一次性全部" : (ui.upgradeRollout === "canary20" ? "20% 灰度" : (ui.upgradeRollout === "canary50" ? "50% 灰度" : "一次性全部")))); }, true);
+}
+function pushUpgrade(targets, ver, scope) {
+  if (!ui.live) {
+    var u = { id: "U-DEMO-" + Date.now(), at: new Date().toLocaleString("zh-CN", { hour12: false }).slice(5, 16),
+      version: ver || latestVersion(state), scope: scope || "预览模拟推送", status: "running",
+      rows: targets.map(function (a, i) { return { aid: a.id, name: a.name, from: a.ver, status: i === 0 ? "downloading" : "pending", pct: i === 0 ? 12 : 0, msg: "" }; }) };
+    state.upgrades.unshift(u);
+    sigs.upgrade = "";
+    renderUpgrade();
+    toast("预览模式：已模拟推送 " + targets.length + " 台设备", "ok");
+    return;
+  }
+  post("/api/upgrade", { agents: targets.map(function (a) { return a.id; }), version: ver, scope: scope || "" })
+    .then(function (d) {
+      if (d.error) return toast(d.error, "bad");
+      toast("已下发升级指令", "ok");
+      poll();
+    }).catch(function () { toast("推送失败，请检查主控端是否支持远程升级", "bad"); });
+}
+function showUpgradeGuide() {
+  showAlert("远程升级原理与风险",
+    "1. 主控端保存新版 LANPush-Agent.exe 与 release.json（版本号、SHA-256、大小）；\n" +
+    "2. 心跳 /api/sync 携带 update 指令，离线设备上线后首个心跳即可补发；\n" +
+    "3. 被控端下载到 data/.update/，校验后备份旧 exe 为 .bak，data/ 下机器 ID 不丢失；\n" +
+    "4. 独立替换助手等旧进程退出后覆盖 exe 并重启，60 秒无新心跳自动回滚。\n\n" +
+    "注意：Windows 无法覆盖正在运行的 exe；未签名自替换可能被杀毒软件 / SmartScreen 拦截，企业环境需加白名单或数字签名。",
+    "知道了", false, null, true);
+}
+
+function renderAll() {
+  renderChrome(); renderFiles(); renderDevices(); renderTasks(); renderHistory();
+  renderStats(); renderDeviceGrid(); renderUpgrade();
+}
+
+/* ---------- 交互 ---------- */
+function setPolicy(p) {
+  ui.policy = p;
+  var map = { auto: 0, overwrite: 1, skip: 2 };
+  $("policySeg").style.setProperty("--seg-index", map[p]);
+  $("policySeg").querySelectorAll(".seg-btn").forEach(function (b) {
+    b.setAttribute("aria-checked", String(b.dataset.policy === p));
+  });
+  if ($("composeSummary")) updateSelectionSummary();
+}
+function setTaskFilter(f) { ui.taskFilter = f; sigs.task = ""; renderTasks(); }
+function setDevFilter(f) {
+  ui.devFilter = f;
+  $("devFilterSeg").style.setProperty("--seg-index", ["all", "online", "upgrade"].indexOf(f));
+  $("devFilterSeg").querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.dfilter === f)); });
+  sigs.dev = "";
+  renderDevices();
+}
+function pickFileAll(v) {
+  ui.selFile.clear();
+  if (v) (state.repo || []).forEach(function (f) { ui.selFile.add(f.name); });
+  sigs.file = "";
+  renderFiles(); updateSelectionSummary();
+}
+function pickAll(v) {
+  ui.selDev.clear();
+  if (v) (state.agents || []).forEach(function (a) { ui.selDev.add(a.id); });
+  sigs.dev = "";
+  renderDevices(); updateSelectionSummary();
+}
+function pickOnline() {
+  ui.selDev.clear();
+  (state.agents || []).forEach(function (a) { if (a.online) ui.selDev.add(a.id); });
+  sigs.dev = "";
+  renderDevices(); updateSelectionSummary();
+}
+
+var drop = $("drop"), picker = $("picker");
 drop.onclick = function () { picker.click(); };
+drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.click(); } });
 picker.onchange = function () { if (picker.files.length) uploadAll(picker.files); picker.value = ""; };
 ["dragenter", "dragover"].forEach(function (e) {
   drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.add("over"); });
@@ -446,248 +2035,158 @@ drop.addEventListener("drop", function (ev) {
   var items = ev.dataTransfer.items;
   if (items && items.length) {
     for (var i = 0; i < items.length; i++) {
-      var e = items[i].webkitGetAsEntry && items[i].webkitGetAsEntry();
-      if (e && e.isDirectory) {
-        tip("文件夹别拖网页：点「打开文件夹」把整个文件夹复制到待分发目录，再在这里勾选即可", "bad");
+      var ent = items[i].webkitGetAsEntry && items[i].webkitGetAsEntry();
+      if (ent && ent.isDirectory) {
+        setTip("文件夹请点「打开文件夹」把整个目录复制到待分发仓库，再在列表中勾选", "bad");
         return;
       }
     }
   }
   if (ev.dataTransfer.files.length) uploadAll(ev.dataTransfer.files);
 });
-
 function uploadAll(fileList) {
+  if (!ui.live) { toast("预览模式：已模拟添加 " + fileList.length + " 个文件", "ok"); return; }
   var arr = Array.prototype.slice.call(fileList), i = 0;
-  el("upBox").style.display = "block";
+  $("upBox").classList.add("show");
   (function next() {
     if (i >= arr.length) {
-      el("upBox").style.display = "none";
+      $("upBox").classList.remove("show");
       refreshRepo();
+      toast("已加入待分发仓库", "ok");
       return;
     }
     var f = arr[i++];
-    el("upTxt").textContent = "上传 " + f.name + "（" + (i) + "/" + arr.length + "）…";
+    $("upTxt").textContent = "上传 " + f.name + "（" + i + "/" + arr.length + "）";
     var xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/upload?name=" + encodeURIComponent(f.name));
     xhr.upload.onprogress = function (e) {
-      if (e.lengthComputable) el("upTxt").textContent = "上传 " + f.name + " " + Math.floor(e.loaded / e.total * 100) + "%";
+      if (e.lengthComputable) {
+        var p = Math.floor(e.loaded / e.total * 100);
+        $("upPct").textContent = p + "%";
+        $("upFill").style.transform = "scaleX(" + (p / 100) + ")";
+      }
     };
     xhr.onload = function () {
       if (xhr.status === 200) {
-        try { JSON.parse(xhr.responseText).repo.forEach(function (r) { if (r.name === f.name) selFile.add(r.name); }); } catch (e) {}
-      }
+        try { JSON.parse(xhr.responseText).repo.forEach(function (r) { if (r.name === f.name) ui.selFile.add(r.name); }); } catch (e) {}
+      } else toast("上传失败：" + f.name, "bad");
       next();
     };
-    xhr.onerror = function () { next(); };
+    xhr.onerror = function () { toast("上传失败：网络连接中断", "bad"); next(); };
     xhr.send(f);
   })();
 }
-
 function refreshRepo() {
+  if (!ui.live) { toast("预览模式：仓库已是最新"); return; }
   fetch("/api/refresh", { method: "POST" }).then(function (r) { return r.json(); })
-    .then(function (d) { if (d.repo) { state.repo = d.repo; renderFiles(); } });
+    .then(function (d) { if (d.repo) { state.repo = d.repo; sigs.file = ""; renderFiles(); } })
+    .catch(function () { toast("刷新失败", "bad"); });
 }
-function openRepo() { fetch("/api/open_repo", { method: "POST" }); }
-el("dir").addEventListener("input", function () { el("dir").dataset.touched = "1"; });
-
-/* ---------------- 分发 ---------------- */
-function tip(msg, kind) {
-  var t = el("tip");
-  t.textContent = msg || "";
-  t.className = "tip" + (kind ? " " + kind : "");
+function openRepo() {
+  if (!ui.live) { toast("预览模式：需要运行主控端才能打开文件夹"); return; }
+  fetch("/api/open_repo", { method: "POST" }).then(function () { toast("已打开文件仓库"); }).catch(function () {});
+}
+function setTip(msg, kind) {
+  var t = $("tip"); t.textContent = msg || ""; t.className = "cta-note" + (kind ? " " + kind : "");
+}
+function post(path, body) {
+  return fetch(path, {
+    method: "POST",
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined
+  }).then(function (r) { return r.json(); });
 }
 function distribute() {
-  if (busy) return;
-  var agents = Array.from(selDev), files = Array.from(selFile);
-  if (!agents.length) return tip("请先勾选接收设备", "bad");
-  if (!files.length) return tip("请先选择要分发的文件", "bad");
-  var off = state.agents.filter(function (a) { return selDev.has(a.id) && !a.online; }).length;
-  busy = true; el("go").disabled = true; tip("正在创建任务…");
-  fetch("/api/distribute", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      agents: agents, files: files,
-      dir: el("dir").value.trim(),
-      overwrite: el("overwrite").checked,
-      skipExisting: el("skipExisting").checked
-    })
-  }).then(function (r) { return r.json(); }).then(function (d) {
-    busy = false; el("go").disabled = false;
-    if (d.error) return tip(d.error, "bad");
-    tip("已下发到 " + agents.length + " 台设备" + (off ? "（其中 " + off + " 台离线，上线后自动补传）" : ""), "ok");
+  if (ui.busy) return;
+  var agents = Array.from(ui.selDev), files = Array.from(ui.selFile);
+  if (!agents.length) return setTip("请先勾选接收设备", "bad");
+  if (!files.length) return setTip("请先选择要分发的文件", "bad");
+  var off = (state.agents || []).filter(function (a) { return ui.selDev.has(a.id) && !a.online; }).length;
+  if (!ui.live) {
+    toast("预览模式：已模拟下发 " + files.length + " 项到 " + agents.length + " 台设备", "ok");
+    setTip("预览模式：已模拟创建分发任务，实时进度已更新", "ok");
+    notifyDone("LANPush 分发已开始", files.length + " 项 → " + agents.length + " 台设备");
+    return;
+  }
+  ui.busy = true; $("go").disabled = true; setTip("正在创建任务…");
+  post("/api/distribute", {
+    agents: agents, files: files, dir: $("dir").value.trim(),
+    overwrite: ui.policy === "overwrite", skipExisting: ui.policy === "skip"
+  }).then(function (d) {
+    ui.busy = false; updateSelectionSummary();
+    if (d.error) return setTip(d.error, "bad");
+    setTip("已下发到 " + agents.length + " 台设备" + (off ? "（其中 " + off + " 台离线，上线后自动补传）" : ""), "ok");
+    toast("分发已开始", "ok");
+    notifyDone("LANPush 分发已开始", files.length + " 项 → " + agents.length + " 台设备");
     poll();
   }).catch(function () {
-    busy = false; el("go").disabled = false;
-    tip("分发请求失败，请检查主控端是否在运行", "bad");
+    ui.busy = false; updateSelectionSummary();
+    setTip("分发请求失败，请检查主控端是否在运行", "bad");
   });
 }
-
-/* ---------------- 进度 ---------------- */
-function statusText(st) {
-  return { pending: "等待对方连接", running: "传输中", done: "已完成", error: "失败" }[st] || st || "等待中";
+function cancelTask(tid) {
+  if (!ui.live) { toast("预览模式：已模拟取消任务"); return; }
+  post("/api/cancel", { tid: tid }).then(function () { toast("已发送取消指令"); poll(); }).catch(function () { toast("取消失败", "bad"); });
 }
-function renderTaskList(list, boxId, sigKey, emptyText) {
-  var box = el(boxId);
-  var sig = list.map(function (t) {
-    return t.id + ":" + Object.keys(t.agents || {}).join(",") + ":" + t.status;
-  }).join("|");
-  if (!list.length) {
-    if (taskSigCache[sigKey] !== "empty") {
-      taskSigCache[sigKey] = "empty";
-      box.innerHTML = '<div class="empty" style="padding:22px 0">' + esc(emptyText) + '</div>';
-    }
-    return;
-  }
-  if (sig !== taskSigCache[sigKey]) {
-    taskSigCache[sigKey] = sig;
-    var html = "";
-    list.forEach(function (t) {
-      var labels = t.labels || (t.files || []).map(function (f) { return f.rel || f.name; });
-      var fnames = labels.length > 3
-        ? labels.slice(0, 2).join("、") + " 等 " + labels.length + " 项"
-        : labels.join("、");
-      html += '<div class="task" data-tid="' + esc(t.id) + '">' +
-        '<div class="task-h">' +
-        '<span class="ttl">' + esc(t.createdText || "") + '</span>' +
-        '<span class="pill ' + t.status + '">' + statusText(t.status === "running" ? "running" : t.status) + '</span>' +
-        '<span class="paths" title="' + esc(fnames) + '">' + esc(fnames) + ' → ' + esc(t.dir || "被控端默认目录") + '</span>' +
-        '<span style="margin-left:auto" class="tmeta">' + fmt(t.total) + ' · ' + (t.files || []).length + ' 个文件</span>' +
-        '</div><div class="rows">';
-      Object.keys(t.agents || {}).forEach(function (aid) {
-        var st = t.agents[aid];
-        html += '<div class="row" data-aid="' + esc(aid) + '">' +
-          '<span class="rn" title="' + esc(st.name || aid) + '">' + esc(st.name || aid) + '</span>' +
-          '<span class="bar"><i></i></span>' +
-          '<span class="rs"></span></div>';
-      });
-      html += "</div></div>";
-    });
-    box.innerHTML = html;
-  }
-  // 增量更新
-  list.forEach(function (t) {
-    var node = box.querySelector('[data-tid="' + t.id.replace(/"/g, '\\"') + '"]');
-    if (!node) return;
-    Object.keys(t.agents || {}).forEach(function (aid) {
-      var st = t.agents[aid];
-      var row = node.querySelector('[data-aid="' + aid.replace(/"/g, '\\"') + '"]');
-      if (!row) return;
-      var bar = row.querySelector(".bar"), fill = bar.querySelector("i"), rs = row.querySelector(".rs");
-      var pct = st.status === "done" ? 100 : (t.total ? Math.min(99.5, (st.done || 0) / t.total * 100) : 0);
-      fill.style.width = pct.toFixed(1) + "%";
-      bar.className = "bar" + (st.status === "done" ? " ok" : (st.status === "error" ? " bad" : ""));
-      if (st.status === "done") { rs.className = "rs ok"; rs.textContent = "已完成"; }
-      else if (st.status === "error") { rs.className = "rs err"; rs.textContent = st.msg || "失败"; }
-      else if (st.status === "running") { rs.className = "rs"; rs.textContent = fmt(st.done) + " / " + fmt(t.total); }
-      else { rs.className = "rs"; rs.textContent = "等待对方连接"; }
-    });
-    var pill = node.querySelector(".pill");
-    if (pill) {
-      pill.className = "pill " + t.status;
-      pill.textContent = { running: "传输中", done: "全部完成", partial: "部分失败", failed: "失败", cancelled: "已取消" }[t.status] || t.status;
-    }
-  });
-}
-function renderTasks() {
-  renderTaskList(state.tasks || [], "tasks", "tasks", "本次没有进行中的分发任务");
-}
-
-/* ---------------- 分发历史：按电脑名分组 ---------------- */
-var PC_ICON = '<svg class="pcmodel" viewBox="0 0 18 18" aria-hidden="true">' +
-  '<rect x="1.8" y="2.8" width="14.4" height="10" rx="1.7" fill="#eaf1fe" stroke="#1d6ff2" stroke-width="1.2"/>' +
-  '<path d="M6 16h6M9 12.8V16" stroke="#1d6ff2" stroke-width="1.2" stroke-linecap="round"/></svg>';
-
-function renderHistory() {
-  var box = el("historyBox");
-  var list = state.history || [];
-  var sig = list.map(function (r) {
-    return [r.aid, r.name, r.file, r.status, r.time].join("~");
-  }).join("|") + "#" + state.agents.map(function (a) {
-    return a.id + ":" + a.online + ":" + a.name;
-  }).join("|") + "#" + Array.from(collapsedGroups).sort().join(",");
-  if (sig === histSig) return;
-  histSig = sig;
-
-  if (!list.length) {
-    box.innerHTML = '<div class="empty" style="padding:22px 0">还没有传输记录</div>';
-    return;
-  }
-
-  var live = {};
-  state.agents.forEach(function (a) { live[a.id] = a; });
-  var groups = {};
-  list.forEach(function (r) {
-    var aid = r.aid || "-";
-    var a = live[aid];
-    if (!groups[aid]) {
-      groups[aid] = {
-        aid: aid,
-        name: (a && a.name) || r.name || aid,
-        online: a ? a.online : false,
-        items: []
-      };
-    }
-    if (a && a.name) groups[aid].name = a.name;
-    if (a) groups[aid].online = a.online;
-    groups[aid].items.push(r);
-  });
-
-  var arr = Object.keys(groups).map(function (k) { return groups[k]; });
-  arr.sort(function (x, y) {
-    return String(x.name).localeCompare(String(y.name), "zh-CN", { numeric: true });
-  });
-
-  var html = "";
-  arr.forEach(function (g) {
-    g.items.sort(function (x, y) { return (y.time || 0) - (x.time || 0); });
-    var collapsed = collapsedGroups.has(g.aid);
-    html += '<div class="hgroup' + (collapsed ? " hcollapsed" : "") + '" data-aid="' + esc(g.aid) + '">' +
-      '<div class="hg-head">' + PC_ICON +
-      '<span class="hname" title="' + esc(g.name) + '">' + esc(g.name) + '</span>' +
-      '<span class="tag' + (g.online ? " on" : "") + '">' + (g.online ? "在线" : "离线") + '</span>' +
-      '<button class="ghost toggle">' + (collapsed ? "详细日志" : "收起日志") + '</button>' +
-      '</div><div class="hg-body">' +
-      '<table class="hg-table"><colgroup><col><col class="tcol"><col class="rcol"></colgroup>' +
-      '<thead><tr><th>文件</th><th>最近分发</th><th>结果</th></tr></thead><tbody>';
-    g.items.forEach(function (r) {
-      var ok = r.status === "done";
-      html += '<tr>' +
-        '<td class="hg-file" title="' + esc(r.file) + '">' + esc(r.file) + '</td>' +
-        '<td class="hg-time" title="' + esc(r.timeText || "") + '">' + esc(r.timeText || "-") + '</td>' +
-        '<td class="hg-result ' + (ok ? "hg-ok" : "hg-bad") + '">' + (ok ? "成功" : "失败") + '</td>' +
-        '</tr>';
-    });
-    html += '</tbody></table></div></div>';
-  });
-  box.innerHTML = html;
-
-  Array.prototype.forEach.call(box.querySelectorAll(".hgroup"), function (node) {
-    var btn = node.querySelector(".toggle");
-    if (!btn) return;
-    btn.addEventListener("click", function () {
-      var aid = node.getAttribute("data-aid");
-      if (collapsedGroups.has(aid)) collapsedGroups.delete(aid);
-      else collapsedGroups.add(aid);
-      histSig = "";
-      renderHistory();
-    });
-  });
-}
-
-/* ---------------- 其他 ---------------- */
 function copyUrl() {
-  var u = el("url").textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(u);
-  else { var i = document.createElement("input"); i.value = u; document.body.appendChild(i); i.select(); document.execCommand("copy"); i.remove(); }
+  var u = $("url").textContent;
+  if (!u || u === "-") return;
+  if (navigator.clipboard) navigator.clipboard.writeText(u).then(function () { toast("服务地址已复制", "ok"); }).catch(function () { fallbackCopy(u); });
+  else fallbackCopy(u);
 }
-function shutdownHost() {
-  if (!confirm("退出后网页将无法访问，20 台被控端会断开。确认退出？")) return;
-  fetch("/api/shutdown", { method: "POST" }).then(function () { document.body.innerHTML = '<div style="padding:60px;text-align:center;color:#667085">主控端已退出，可以关闭此页面。</div>'; });
+function fallbackCopy(u) {
+  var i = document.createElement("input"); i.value = u; document.body.appendChild(i); i.select();
+  try { document.execCommand("copy"); toast("服务地址已复制", "ok"); } catch (e) {}
+  i.remove();
 }
+function copyRepoAddr() {
+  var p = (state.host && state.host.repo) || "";
+  if (!p) return toast("未获取到仓库地址", "bad");
+  if (navigator.clipboard) navigator.clipboard.writeText(p).then(function () { toast("仓库地址已复制", "ok"); }).catch(function () { fallbackCopyText(p, "仓库地址已复制"); });
+  else fallbackCopyText(p, "仓库地址已复制");
+}
+function fallbackCopyText(text, okMsg) {
+  var i = document.createElement("input"); i.value = text; document.body.appendChild(i); i.select();
+  try { document.execCommand("copy"); toast(okMsg || "已复制", "ok"); } catch (e) {}
+  i.remove();
+}
+function askClearProgress() {
+  showAlert("清空本次进度？", "只清除当前界面上的任务进度，不会中断正在进行的传输，也不会删除分发历史。", "清空进度", false, function () {
+    if (!ui.live) { state.tasks = []; sigs.task = ""; renderTasks(); toast("预览模式：已清空进度"); return; }
+    post("/api/clear_progress").then(function () { toast("已清空本次进度", "ok"); poll(); }).catch(function () { toast("操作失败", "bad"); });
+  });
+}
+function askClearHistory() {
+  showAlert("清空全部分发历史？", "所有电脑的接收记录将被永久删除，此操作不可撤销。", "清空历史", true, function () {
+    if (!ui.live) { state.history = []; sigs.hist = ""; renderHistory(); toast("预览模式：已清空历史"); return; }
+    post("/api/clear_history").then(function () { toast("已清空分发历史", "ok"); poll(); }).catch(function () { toast("操作失败", "bad"); });
+  });
+}
+function askShutdown() {
+  showAlert("退出主控端？", "退出后网页将无法访问，所有被控端会变为离线。下次双击 LANPush-Host.exe 即可恢复。", "退出主控端", true, function () {
+    if (!ui.live) { toast("预览模式：主控端未运行"); return; }
+    post("/api/shutdown").then(function () {
+      document.body.innerHTML = '<div style="height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--label-secondary);font-size:15px"><strong style="color:var(--label);font-size:22px">主控端已退出</strong><span>可以关闭此页面，或双击 LANPush-Host.exe 重新启动。</span></div>';
+    }).catch(function () {});
+  });
+}
+$("dir").addEventListener("input", function () { $("dir").dataset.touched = "1"; });
+$("histSearch").addEventListener("input", function (e) { ui.histQuery = e.target.value; sigs.hist = ""; renderHistory(); });
+$("fileSearch").addEventListener("input", function (e) { ui.fileQuery = e.target.value; sigs.file = ""; renderFiles(); });
+$("devSearch").addEventListener("input", function (e) { ui.devQuery = e.target.value; sigs.dev = ""; renderDevices(); });
 
+/* ---------- 初始化 ---------- */
+try {
+  var t = localStorage.getItem("lp_theme"); if (t) ui.theme = t;
+  var s = parseFloat(localStorage.getItem("lp_scale")); if (s && s >= 1 && s <= 2) ui.fontScale = s;
+  var n = localStorage.getItem("lp_notify"); if (n === "0") ui.notify = false;
+} catch (e) {}
+applyTheme(); applyFontScale(); setPolicy("auto");
+$("notifyLabel").textContent = "完成通知：" + (ui.notify ? "开启" : "关闭");
+if (location.protocol === "file:" || location.hostname === "localhost" && location.port === "") startDemo();
 poll();
-setInterval(poll, 1000);
+setInterval(poll, 1500);
+setInterval(tickDemo, 900);
 </script>
 </body>
 </html>

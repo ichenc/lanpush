@@ -23,7 +23,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 APP_NAME = "LANPush 被控端"
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -33,6 +33,10 @@ MAX_RETRY = 5
 
 # 托盘相关状态，供菜单展示
 STATUS = {"base": "", "last_ok": 0.0, "device": "", "running": True}
+# 远程升级状态（F19）：后台线程执行下载/替换，心跳线程照常上报进度
+UPDATE_LOCK = threading.Lock()
+UPDATE_STATE = {}
+UPDATE_DONE_IDS = set()
 
 
 # ---------------------------------------------------------------- 基础
@@ -520,6 +524,177 @@ def run_task(base, aid, task, cfg) -> None:
     log("任务 %s 全部完成" % tid)
 
 
+# ---------------------------------------------------------------- 远程升级（F19）
+def report_update_status(base, aid, uid, status, pct=0, msg="", ver=""):
+    try:
+        post_json(base.rstrip("/") + "/api/upgrade/status", {
+            "aid": aid, "id": uid, "status": status,
+            "pct": pct, "msg": msg, "ver": ver,
+        }, timeout=8)
+    except Exception as e:
+        log("上报升级状态失败：%s" % e)
+
+
+def download_release(base, u):
+    """断点续传下载新版 exe，并校验大小与 SHA-256"""
+    total = int(u.get("size") or 0)
+    expected = str(u.get("sha256") or "").lower()
+    folder = DATA / ".update"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "LANPush-Agent-new.exe"
+    start = target.stat().st_size if target.exists() else 0
+    if total and start > total:
+        start = 0
+        try:
+            target.unlink()
+        except Exception:
+            pass
+    url = str(u.get("url") or "").strip()
+    if not url.startswith("http://") or not url.startswith("https://"):
+        if not url.startswith("/"):
+            url = "/" + url
+        url = base.rstrip("/") + url
+    log("开始下载新版被控端：%s（%s）" % (u.get("version", "?"), human(total)))
+    attempt = 0
+    while True:
+        try:
+            headers = {"Range": "bytes=%d-" % start} if start > 0 else {}
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                mode = "ab"
+                if start > 0 and resp.status == 200:
+                    start, mode = 0, "wb"
+                with open(target, mode) as fh:
+                    while True:
+                        chunk = resp.read(CHUNK)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                        start += len(chunk)
+                        if total:
+                            with UPDATE_LOCK:
+                                if UPDATE_STATE.get("id") == u.get("id"):
+                                    UPDATE_STATE["pct"] = min(95, int(start / total * 100))
+            break
+        except Exception as e:
+            attempt += 1
+            if attempt >= MAX_RETRY:
+                raise IOError("升级包下载失败（重试 %d 次）：%s" % (attempt, e))
+            log("  升级包下载中断，%d 秒后续传…" % min(2 * attempt, 10))
+            time.sleep(min(2 * attempt, 10))
+            start = target.stat().st_size if target.exists() else 0
+    got = target.stat().st_size if target.exists() else 0
+    if total and got != total:
+        raise IOError("升级包大小不一致（%s / %s）" % (human(got), human(total)))
+    if expected:
+        sha = hashlib.sha256()
+        with open(target, "rb") as fh:
+            while True:
+                chunk = fh.read(CHUNK)
+                if not chunk:
+                    break
+                sha.update(chunk)
+        if sha.hexdigest().lower() != expected:
+            try:
+                target.unlink()
+            except Exception:
+                pass
+            raise IOError("升级包 SHA-256 校验失败")
+    log("升级包校验通过（%s）" % human(got))
+    return target
+
+
+def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path) -> Path:
+    """生成独立的 PowerShell 替换助手：等旧进程退出 → 备份 → 覆盖 → 重启 → 失败回滚"""
+    folder = DATA / ".update"
+    folder.mkdir(parents=True, exist_ok=True)
+    helper = folder / "replace.ps1"
+    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer)
+$ErrorActionPreference = 'Stop'
+$Base = $Base.TrimEnd('/')
+function Report($status, $msg, $ver) {
+  try {
+    $body = @{ aid=$Aid; id=$Uid; status=$status; msg=$msg; ver=$ver } | ConvertTo-Json -Compress
+    Invoke-RestMethod -Uri ($Base + '/api/upgrade/status') -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 5 | Out-Null
+  } catch {}
+}
+function Rollback($reason) {
+  try {
+    if (Test-Path -LiteralPath $Bak) {
+      Copy-Item -LiteralPath $Bak -Destination $Exe -Force
+      Start-Process -FilePath $Exe
+    }
+  } catch {}
+  Report 'rolled_back' $reason ''
+}
+for ($i=0; $i -lt 60; $i++) {
+  if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Milliseconds 500
+}
+if (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) { Report 'failed' 'old agent did not exit' ''; exit 1 }
+try { Copy-Item -LiteralPath $Exe -Destination $Bak -Force } catch { Report 'failed' ('backup failed: ' + $_.Exception.Message) ''; exit 1 }
+try { Copy-Item -LiteralPath $New -Destination $Exe -Force } catch { Rollback ('replace failed: ' + $_.Exception.Message); exit 1 }
+try { Start-Process -FilePath $Exe } catch { Rollback ('restart failed: ' + $_.Exception.Message); exit 1 }
+$ok = $false
+for ($i=0; $i -lt 60; $i++) {
+  Start-Sleep -Seconds 1
+  try {
+    $v = [uri]::EscapeDataString($Aid)
+    $t = [uri]::EscapeDataString($TargetVer)
+    $r = Invoke-RestMethod -Uri ($Base + '/api/upgrade/verify?aid=' + $v + '&ver=' + $t) -Method Get -TimeoutSec 3
+    if ($r.ok) { $ok = $true; break }
+  } catch {}
+}
+if ($ok) { Report 'done' '' $TargetVer } else { Rollback 'no new-version heartbeat within 60s' }
+'''
+    helper.write_text(script, encoding="ascii")
+    return helper
+
+
+def apply_update(base, aid, u):
+    uid = str(u.get("id") or "")
+    ver = str(u.get("version") or "")
+    try:
+        if ver == VERSION:
+            UPDATE_DONE_IDS.add(uid)
+            with UPDATE_LOCK:
+                UPDATE_STATE = {}
+            report_update_status(base, aid, uid, "done", 100, "", ver)
+            return
+        new = download_release(base, u)
+        if not getattr(sys, "frozen", False):
+            msg = "源码模式不支持 exe 自替换，请改用打包后的 LANPush-Agent.exe"
+            log("升级跳过：" + msg)
+            UPDATE_DONE_IDS.add(uid)
+            with UPDATE_LOCK:
+                UPDATE_STATE = {}
+            report_update_status(base, aid, uid, "failed", 100, msg)
+            return
+        exe = Path(sys.executable).resolve()
+        bak = exe.with_name(exe.name + ".bak")
+        helper = write_replace_helper(base, aid, uid, ver, exe, new, bak)
+        with UPDATE_LOCK:
+            UPDATE_STATE["status"] = "restarting"
+            UPDATE_STATE["pct"] = 100
+            UPDATE_STATE["msg"] = "等待替换并重启"
+        log("已拉起替换助手，准备重启为 v%s" % ver)
+        flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
+             str(os.getpid()), str(exe), str(new), str(bak), base, aid, uid, ver],
+            creationflags=flags, close_fds=True,
+        )
+        time.sleep(0.3)
+        os._exit(0)
+    except Exception as e:
+        msg = str(e)[:200]
+        log("升级失败：%s" % msg)
+        UPDATE_DONE_IDS.add(uid)
+        with UPDATE_LOCK:
+            UPDATE_STATE = {}
+        report_update_status(base, aid, uid, "failed", 100, msg)
+
+
 # ---------------------------------------------------------------- 主循环
 def main():
     cfg = load_config()
@@ -569,9 +744,11 @@ def main():
                 free = shutil.disk_usage(cfg["saveDir"]).free
             except Exception:
                 pass
+            with UPDATE_LOCK:
+                upg = dict(UPDATE_STATE) if UPDATE_STATE else None
             resp = post_json(
                 base.rstrip("/") + "/api/sync",
-                {"id": aid, "name": cfg["name"], "saveDir": cfg["saveDir"], "free": free, "ver": VERSION},
+                {"id": aid, "name": cfg["name"], "saveDir": cfg["saveDir"], "free": free, "ver": VERSION, "upg": upg},
                 timeout=15,
             )
             server_url = resp.get("server") or base
@@ -583,6 +760,18 @@ def main():
             STATUS["base"] = base
             STATUS["last_ok"] = time.time()
             tasks = resp.get("tasks") or []
+            upd = resp.get("update")
+            if isinstance(upd, dict) and upd.get("id") and upd["id"] not in UPDATE_DONE_IDS:
+                with UPDATE_LOCK:
+                    needs_start = UPDATE_STATE.get("id") != upd["id"]
+                    if needs_start:
+                        UPDATE_STATE = {
+                            "id": upd["id"], "status": "downloading", "pct": 0,
+                            "msg": "", "ver": upd.get("version", ""),
+                        }
+                if needs_start:
+                    log("收到远程升级指令：v%s" % upd.get("version", "?"))
+                    threading.Thread(target=apply_update, args=(server_url or base, aid, upd), daemon=True).start()
         except Exception as e:
             fail_streak += 1
             log("连接主控端失败（第 %d 次）：%s" % (fail_streak, e))
