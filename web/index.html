@@ -608,11 +608,22 @@ a.side-link { text-decoration: none; }
 .release-banner .rel-icon {
   width: 44px; height: 44px; border-radius: 12px; background: var(--bg-secondary); color: var(--blue);
   display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
-  box-shadow: 0 0 0 1px var(--separator);
+  box-shadow: 0 0 0 1px var(--separator); border: 0; padding: 0; cursor: pointer;
+  transition: background 140ms ease, transform 120ms cubic-bezier(.2, .8, .2, 1), box-shadow 140ms ease;
 }
+.release-banner .rel-icon:hover { background: var(--blue-tint); box-shadow: 0 0 0 1px var(--blue); }
+.release-banner .rel-icon:active { transform: scale(0.94); }
+.release-banner .rel-icon:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .release-banner .rel-main { flex: 1 1 240px; min-width: 0; }
 .release-banner h2 { margin: 0; font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.015em; }
 .release-banner p { margin: 4px 0 0; font-size: 0.8125rem; color: var(--label-secondary); line-height: 1.45; }
+.release-actions { display: flex; flex-direction: column; gap: 6px; min-width: 190px; }
+.release-file-label { font-size: 0.75rem; color: var(--label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+#upgradeTargets .row-item { min-height: 54px; padding: 8px 12px; gap: 11px; }
+#upgradeTargets .row-title, #upgradeTargets .row-sub { display: block; }
+#upgradeTargets .row-sub { margin-top: 3px; }
+@keyframes spin-once { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.refresh-spin svg { animation: spin-once 550ms ease; }
 .release-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .release-meta .badge { background: var(--bg-secondary); color: var(--label-secondary); }
 .upgrade-steps { display: grid; gap: 8px; padding: 12px 14px; }
@@ -921,6 +932,10 @@ a.side-link { text-decoration: none; }
               <span class="group-title">接收设备</span>
               <span class="t-cap secondary" id="devHint">已选 0 台</span>
               <div class="group-actions">
+                <button class="text-btn muted" id="refreshDevBtn" onclick="manualRefresh()" title="立即获取最新设备列表" aria-label="刷新设备列表">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.4 7.4A5.4 5.4 0 1 0 13 10.6M13.4 3.6v3.8H9.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  刷新
+                </button>
                 <button class="text-btn" onclick="pickAll(true)">全选</button>
                 <button class="text-btn" onclick="pickOnline()">仅在线</button>
                 <button class="text-btn muted" onclick="pickAll(false)">清空</button>
@@ -1132,7 +1147,7 @@ a.side-link { text-decoration: none; }
           <div class="group-head">
             <span class="group-title">升级任务记录</span>
             <span class="t-cap secondary" style="margin-left:auto" id="upgradeTaskHint">-</span>
-            <div class="group-actions"><button class="text-btn muted" onclick="refreshRepo()">刷新</button></div>
+            <div class="group-actions"><button class="text-btn muted" onclick="manualRefresh()">刷新</button></div>
           </div>
           <div class="group-body flush" id="upgradeTasks"></div>
         </div>
@@ -1193,9 +1208,10 @@ var ui = {
   view: "compose", selDev: new Set(), selFile: new Set(), policy: "auto",
   taskFilter: "all", collapsed: new Set(), histQuery: "", fileQuery: "", devQuery: "", devFilter: "all",
   live: false, busy: false, theme: "auto", fontScale: 1, notify: true,
-  upgradeScope: "outdated", upgradeRollout: "canary20", selUpgrade: new Set()
+  upgradeScope: "outdated", upgradeRollout: "canary20", selUpgrade: new Set(),
+  pendingReleaseFile: null
 };
-var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "", upgrade: "", targets: "" };
+var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "", upgrade: "", targets: "", banner: "" };
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -1349,12 +1365,25 @@ function computeStats(s) {
     lowDisk: lowDisk
   };
 }
+function verCompare(x, y) {
+  var a = String(x || "").replace(/^v/i, "").split(/[.\-_]/).map(function (p) { return parseInt(p, 10) || 0; });
+  var b = String(y || "").replace(/^v/i, "").split(/[.\-_]/).map(function (p) { return parseInt(p, 10) || 0; });
+  for (var i = 0; i < Math.max(a.length, b.length); i++) {
+    var d = (a[i] || 0) - (b[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
 function latestVersion(s) {
-  return (s.release && s.release.version) || "";
+  if (s.release && s.release.version) return s.release.version;
+  // 未发布升级包时，以在线设备中的最高版本作为「最新」，便于识别旧版设备
+  var best = "";
+  (s.agents || []).forEach(function (a) { if (a.ver && verCompare(a.ver, best) > 0) best = a.ver; });
+  return best;
 }
 function isOutdated(a, s) {
   var latest = latestVersion(s);
-  return !!(latest && a.ver && a.ver !== latest);
+  return !!(latest && a.ver && verCompare(a.ver, latest) < 0);
 }
 
 /* ---------- 演示数据（仅在静态预览 / 未连接主控端时使用） ---------- */
@@ -1825,46 +1854,59 @@ function renderDeviceGrid() {
 }
 
 /* F19 版本与升级 */
-function renderUpgrade() {
-  var rel = state.release;
-  $("releaseBanner").innerHTML = rel
-    ? '<div class="rel-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.8 8.2M12 4l4.2 4.2M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
-      '<div class="rel-main"><h2>当前升级包 · LANPush-Agent v' + esc(rel.version) + '</h2>' +
+function releaseBannerHtml(rel) {
+  var icon = '<button type="button" class="rel-icon" onclick="pickReleaseFile()" title="点击选择新版 LANPush-Agent.exe" aria-label="点击上传新版被控端 exe">' +
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.8 8.2M12 4l4.2 4.2M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
+  var main = rel
+    ? '<div class="rel-main"><h2>当前升级包 · LANPush-Agent v' + esc(rel.version) + '</h2>' +
       '<p>' + esc(rel.notes || "主控端已就绪的新版被控端安装包") + '</p>' +
       '<div class="release-meta"><span class="badge tabular">' + fmt(rel.size) + '</span>' +
       '<span class="badge tabular">SHA-256 ' + esc(rel.sha256 || "-") + '</span>' +
-      '<span class="badge tabular">发布于 ' + esc(rel.uploadedAt || "-") + '</span></div></div>' +
-      '<div style="display:flex;flex-direction:column;gap:6px;min-width:162px">' +
+      '<span class="badge tabular">发布于 ' + esc(rel.uploadedAt || "-") + '</span></div></div>'
+    : '<div class="rel-main"><h2>尚未发布升级包</h2><p>点击左侧上传图标选择新版 LANPush-Agent.exe，填写版本号后点「发布新版本 exe」；主控端将自动计算 SHA-256 并在心跳中下发更新。</p></div>';
+  var f = ui.pendingReleaseFile;
+  var actions = '<div class="release-actions">' +
       '<input class="input" id="releaseVer" placeholder="版本号 如 1.0.4" aria-label="新版本号" style="min-height:34px;font-size:0.8125rem">' +
-      '<button class="primary-btn auto" style="width:100%" onclick="publishRelease()">发布新版本 exe</button></div>' +
-      '<input type="file" id="relPicker" accept=".exe" class="sr-only" aria-label="选择新版被控端 exe">'
-    : '<div class="rel-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.8 8.2M12 4l4.2 4.2M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
-      '<div class="rel-main"><h2>尚未发布升级包</h2><p>上传新版 LANPush-Agent.exe，主控端将自动计算 SHA-256 并在心跳中向被控端下发更新。</p></div>' +
-      '<div style="display:flex;flex-direction:column;gap:6px;min-width:162px">' +
-      '<input class="input" id="releaseVer" placeholder="版本号 如 1.0.4" aria-label="新版本号" style="min-height:34px;font-size:0.8125rem">' +
-      '<button class="primary-btn auto" style="width:100%" onclick="publishRelease()">发布新版本 exe</button></div>' +
+      '<button class="primary-btn auto" style="width:100%" onclick="publishRelease()">发布新版本 exe</button>' +
+      '<div class="release-file-label" title="' + esc(f ? f.name : "") + '">' +
+        (f ? "已选 " + esc(f.name) + "（" + fmt(f.size) + "）" : "尚未选择 exe 文件") + '</div></div>' +
       '<input type="file" id="relPicker" accept=".exe" class="sr-only" aria-label="选择新版被控端 exe">';
-  var rp = $("relPicker");
-  if (rp) rp.onchange = function () { if (rp.files.length) uploadRelease(rp.files[0]); rp.value = ""; };
+  return icon + main + actions;
+}
+function renderUpgrade() {
+  var rel = state.release;
+  var f = ui.pendingReleaseFile;
+  var bSig = JSON.stringify(rel || null) + "|" + (f ? f.name + f.size : "");
+  if (bSig !== sigs.banner) {
+    sigs.banner = bSig;
+    $("releaseBanner").innerHTML = releaseBannerHtml(rel);
+    var rp = $("relPicker");
+    if (rp) rp.onchange = function () { if (rp.files.length) selectReleaseFile(rp.files[0]); rp.value = ""; };
+  }
 
   var agents = state.agents || [], latest = latestVersion(state);
+  var hasRel = !!(rel && rel.version);
   var buckets = {};
   agents.forEach(function (a) { var v = a.ver || "未知"; buckets[v] = (buckets[v] || 0) + 1; });
-  var keys = Object.keys(buckets).sort(function (x, y) { return y.localeCompare(x, "zh-CN", { numeric: true }); });
+  var keys = Object.keys(buckets).sort(function (x, y) { return verCompare(y, x); });
   var outdated = agents.filter(function (a) { return isOutdated(a, state); }).length;
-  $("verDistHint").textContent = agents.length + " 台 · " + keys.length + " 个版本" + (outdated ? (" · " + outdated + " 台待升级") : " · 全部最新");
+  $("verDistHint").textContent = agents.length + " 台 · " + keys.length + " 个版本" +
+    (hasRel ? (outdated ? (" · " + outdated + " 台待升级") : " · 全部最新")
+            : (outdated ? (" · " + outdated + " 台低于最新 v" + latest) : (agents.length ? " · 暂无可比较版本" : " · 未发布升级包")));
   $("versionBars").innerHTML = keys.map(function (v) {
     var pct = agents.length ? Math.round(buckets[v] / agents.length * 100) : 0;
     var isLatest = v === latest;
     return '<div class="vb-row"><span class="tabular" style="font-weight:600">v' + esc(v) + '</span>' +
       '<span class="bar' + (isLatest ? " ok" : " partial") + '"><i style="transform:scaleX(' + (pct / 100).toFixed(3) + ')"></i></span>' +
       '<span class="tabular secondary" style="text-align:right">' + buckets[v] + ' 台</span></div>';
-  }).join("") + '<div class="vb-total">' + (latest ? ("最新目标版本 v" + esc(latest) + "；旧版设备可通过心跳自动补发升级。") : "发布升级包后即可查看版本分布。") + '</div>';
+  }).join("") + '<div class="vb-total">' + (hasRel
+      ? ("最新目标版本 v" + esc(latest) + "；旧版设备可通过心跳自动补发升级。")
+      : (latest ? ("当前设备最高版本 v" + esc(latest) + "；发布升级包后可推送给旧版设备。") : "暂无被控端版本数据。")) + '</div>';
 
   var targets = upgradeTargets();
   var pct = ui.upgradeRollout === "canary20" ? 20 : (ui.upgradeRollout === "canary50" ? 50 : 100);
   var count = ui.upgradeScope === "manual" ? ui.selUpgrade.size : Math.max(1, Math.ceil(targets.length * pct / 100));
-  $("upgradeSummary").textContent = rel ? ("目标 v" + rel.version + " · 预计本批推送 " + Math.min(count, targets.length || count) + " / " + targets.length + " 台") : "请先发布升级包";
+  $("upgradeSummary").textContent = rel ? ("目标 v" + rel.version + " · 预计本批推送 " + Math.min(count, targets.length || count) + " / " + targets.length + " 台") : "请先上传并发布升级包";
   $("pushUpgradeBtn").disabled = !rel || !targets.length;
   $("manualUpgradeBox").hidden = ui.upgradeScope !== "manual";
   $("upgradeSelHint").textContent = "已选 " + ui.selUpgrade.size + " 台";
@@ -1932,25 +1974,72 @@ function setUpgradeRollout(v) {
   sigs.upgrade = "";
   renderUpgrade();
 }
-function publishRelease() { $("relPicker").click(); }
-function uploadRelease(file) {
-  if (!ui.live) {
-    toast("预览模式：已模拟发布升级包 " + file.name + "（" + fmt(file.size) + "）", "ok");
-    $("upgradeTip").textContent = "预览模式：已模拟发布 " + file.name + "；生成软件时由主控端计算 SHA-256 并落盘。";
+function pickReleaseFile() {
+  var rp = $("relPicker");
+  if (rp) rp.click();
+}
+function selectReleaseFile(file) {
+  ui.pendingReleaseFile = file;
+  var vf = $("releaseVer");
+  var val = vf ? vf.value.trim() : "";
+  if (!val) {
+    var m = file.name.match(/(\d+(?:\.\d+){1,3})/);
+    if (m) val = m[1];
+  }
+  sigs.banner = "";
+  renderUpgrade();
+  var nf = $("releaseVer");
+  if (nf && val) nf.value = val;
+  $("upgradeTip").textContent = "已选择 " + file.name + "（" + fmt(file.size) + "），请确认版本号后点「发布新版本 exe」。";
+}
+function publishRelease() {
+  var f = ui.pendingReleaseFile;
+  if (!f) {
+    $("upgradeTip").textContent = "请先点击左侧上传图标选择新版 LANPush-Agent.exe";
+    toast("请先点击上传图标选择 exe 文件", "bad");
+    pickReleaseFile();
     return;
   }
+  uploadRelease(f);
+}
+function uploadRelease(file) {
   var ver = ($("releaseVer") && $("releaseVer").value.trim()) || "";
-  var qs = [];
-  if (ver) qs.push("version=" + encodeURIComponent(ver));
-  qs.push("filename=" + encodeURIComponent(file.name));
-  $("upgradeTip").textContent = "正在上传并计算 SHA-256…";
+  if (!ver) {
+    var m = file.name.match(/(\d+(?:\.\d+){1,3})/);
+    if (m) ver = m[1];
+  }
+  if (!ver) {
+    $("upgradeTip").textContent = "请填写版本号（如 1.0.4）后再发布";
+    toast("请先填写版本号", "bad");
+    var vf = $("releaseVer"); if (vf) vf.focus();
+    return;
+  }
+  if (!ui.live) {
+    state.release = { version: ver, size: file.size, sha256: "演示模式 SHA-256", uploadedAt: new Date().toLocaleString("zh-CN", { hour12: false }).slice(5, 16) };
+    ui.pendingReleaseFile = null;
+    sigs.banner = "";
+    renderUpgrade();
+    toast("预览模式：已模拟发布 v" + ver, "ok");
+    $("upgradeTip").textContent = "预览模式：已模拟发布 v" + ver + "（" + file.name + "）；生成软件时由主控端计算 SHA-256 并落盘。";
+    return;
+  }
+  var qs = ["version=" + encodeURIComponent(ver), "filename=" + encodeURIComponent(file.name)];
+  $("upgradeTip").textContent = "正在上传 v" + ver + " 并计算 SHA-256…";
   fetch("/api/release/upload?" + qs.join("&"), { method: "POST", body: file })
     .then(function (r) { return r.json(); })
     .then(function (d) {
       if (d.error) return $("upgradeTip").textContent = d.error;
+      ui.pendingReleaseFile = null;
+      sigs.banner = "";
       $("upgradeTip").textContent = "已发布 v" + (d.release && d.release.version || "") + "，SHA-256 " + (d.release && d.release.sha256 || "");
       toast("新版本已发布", "ok"); poll();
     }).catch(function () { $("upgradeTip").textContent = "上传失败，请检查主控端是否支持远程升级"; });
+}
+function manualRefresh() {
+  var btn = $("refreshDevBtn");
+  if (btn) { btn.classList.remove("refresh-spin"); void btn.offsetWidth; btn.classList.add("refresh-spin"); }
+  if (!ui.live) { toast("预览模式：设备列表已是最新"); return; }
+  poll();
 }
 function askPushUpgrade(onlyIds) {
   var targets = onlyIds
