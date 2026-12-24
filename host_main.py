@@ -139,29 +139,30 @@ def local_broadcasts():
     return sorted(out)
 
 
+def discovery_info() -> dict:
+    return {
+        "service": "lanpush",
+        "name": socket.gethostname(),
+        "url": "http://%s:%d" % (lan_ip(), ACTIVE_PORT),
+        "port": ACTIVE_PORT,
+        "ver": VERSION,
+    }
+
+
 def discovery_payload():
-    ip = lan_ip()
-    return json.dumps(
-        {
-            "service": "lanpush",
-            "name": socket.gethostname(),
-            "url": "http://%s:%d" % (ip, ACTIVE_PORT),
-            "port": ACTIVE_PORT,
-            "ver": VERSION,
-        }
-    ).encode("utf-8")
+    return json.dumps(discovery_info()).encode("utf-8")
 
 
 def discovery_loop():
-    """主控 -> 被控：UDP 广播，每 3 秒一次"""
+    """主控 -> 被控：UDP 广播，每 3 秒一次；每轮刷新广播地址以适应网络变化"""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     except Exception:
         pass
-    targets = [(b, DISCOVERY_PORT) for b in local_broadcasts()]
-    payload = discovery_payload()
     while True:
+        payload = discovery_payload()
+        targets = [(b, DISCOVERY_PORT) for b in local_broadcasts()]
         for tgt in targets:
             try:
                 sock.sendto(payload, tgt)
@@ -603,6 +604,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, b"", "image/x-icon")
             if path == "/api/state":
                 return self._json(state_payload())
+            if path == "/api/ping":
+                return self._json(discovery_info())
             if path == "/api/download":
                 return self.download()
             if path == "/api/upgrade/verify":

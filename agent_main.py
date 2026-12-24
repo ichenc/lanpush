@@ -5,6 +5,7 @@ LANPush 被控端
 - 轮询任务，按 Range 断点续传下载到指定目录
 - 传输进度实时回报主控端，失败自动重试
 """
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -33,6 +34,8 @@ MAX_RETRY = 5
 
 # 托盘相关状态，供菜单展示
 STATUS = {"base": "", "last_ok": 0.0, "device": "", "running": True}
+FORCE_DISCOVER = False  # 托盘「重新寻找主控端」触发立即重新发现
+MANUAL_SERVER = ""      # 托盘「设置主控地址」即时生效的主控 URL
 # 远程升级状态（F19）：后台线程执行下载/替换，心跳线程照常上报进度
 UPDATE_LOCK = threading.Lock()
 UPDATE_STATE = {}
@@ -196,26 +199,41 @@ def post_json(url: str, obj: dict, timeout: float = 15.0) -> dict:
         return json.loads(r.read().decode("utf-8"))
 
 
-def _local_broadcasts():
-    """本机各网卡的广播地址（多网卡时每个网段都试着喊一声）"""
-    ips = {"255.255.255.255"}
+def _local_ips():
+    """本机有效 IPv4（排除回环与链路本地，兼容多网卡 / 虚拟网卡）"""
+    ips = set()
+    for t in ("8.8.8.8", "10.255.255.255"):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect((t, 9))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith(("127.", "169.254.", "0.")):
+                ips.add(ip)
+        except Exception:
+            pass
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
     try:
-        info = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-        for item in info:
+        for item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ip = item[4][0]
-            if ip and not ip.startswith("127."):
+            if ip and not ip.startswith(("127.", "169.254.", "0.")):
                 ips.add(ip)
     except Exception:
         pass
-    out = set()
-    for ip in ips:
-        if ip == "255.255.255.255":
-            out.add(ip)
-            continue
+    return sorted(ips)
+
+
+def _local_broadcasts():
+    """本机各网卡的广播地址（多网卡时每个网段都试着喊一声）"""
+    out = {"255.255.255.255"}
+    for ip in _local_ips():
         parts = ip.split(".")
         if len(parts) == 4:
             out.add(".".join(parts[:3]) + ".255")
-    return sorted(out | {"255.255.255.255"})
+    return sorted(out)
 
 
 def _parse_server(info, addr):
@@ -230,23 +248,92 @@ def _parse_server(info, addr):
     return "http://%s:%d" % (ip, port)
 
 
-def discover(timeout: float = 8.0):
+def _probe_ping(ip: str, port: int, timeout: float = 0.25):
+    """探测单个候选主控的 /api/ping"""
+    url = "http://%s:%d/api/ping" % (ip, port)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "LANPush-Agent"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            info = json.loads(r.read(2048).decode("utf-8"))
+        if info.get("service") != "lanpush":
+            return None
+        return {"server": "http://%s:%d" % (ip, port), "name": info.get("name", ""),
+                "port": int(info.get("port") or port)}
+    except Exception:
+        return None
+
+
+def _scan_subnet(ports, deadline: float):
+    """通道 3：并发扫描本网段 /api/ping，绕开 UDP 广播被防火墙/AP 隔离的环境"""
+    tasks = []
+    seen = set()
+    for ip in _local_ips():
+        prefix = ".".join(ip.split(".")[:3])
+        for host in range(1, 255):
+            addr = "%s.%d" % (prefix, host)
+            for port in ports:
+                key = (addr, port)
+                if key not in seen:
+                    seen.add(key)
+                    tasks.append(key)
+    if not tasks:
+        return None
+    local = set(_local_ips())
+    first = [t for t in tasks if t[0] in local]
+    rest = [t for t in tasks if t[0] not in local]
+    random.shuffle(rest)
+    tasks = first + rest
+    log("UDP 未发现主控，改用 HTTP 扫描本网段（端口 %s，共 %d 个目标）…" %
+        ("/".join(str(p) for p in ports), len(tasks)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as pool:
+        batch = []
+        for addr, port in tasks:
+            if time.time() > deadline:
+                return None
+            batch.append(pool.submit(_probe_ping, addr, port))
+            if len(batch) < 64:
+                continue
+            for fut in batch:
+                try:
+                    r = fut.result()
+                except Exception:
+                    r = None
+                if r:
+                    return r
+                if time.time() > deadline:
+                    return None
+            batch = []
+        for fut in batch:
+            try:
+                r = fut.result()
+            except Exception:
+                r = None
+            if r:
+                return r
+    return None
+
+
+def discover(timeout: float = 8.0, hint_port: int = 0):
     """
-    双通道发现：
-    1) 监听主控端在 8099 的广播
-    2) 主动向各网段 8098 发 hello，主控端单播回复（绕开无法收广播的环境）
-    两种方式都只用「数据来源 IP」构造地址，避免主控端多网卡时自报错误 IP。
+    三通道发现（任一命中即返回）：
+    1) 监听主控端在 8099 的 UDP 广播
+    2) 主动向各网段 8098 发 hello，主控端单播回复
+    3) 并发扫描本机所属子网的 HTTP /api/ping（不依赖 UDP）
+    只用「数据来源 IP / 探测目标 IP」构造地址，避免多网卡时自报错误 IP。
     """
+    start = time.time()
+    udp_end = start + min(timeout, 4.0)
+    log("正在局域网内寻找主控端…（本机 IP：%s，广播目标：%s）" %
+        (", ".join(_local_ips()) or "无", ", ".join(_local_broadcasts())))
+
     listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("", DISCOVERY_PORT))
-        listener.settimeout(0.6)
+        listener.settimeout(0.4)
     except Exception as e:
-        log("监听发现端口 %d 失败：%s" % (DISCOVERY_PORT, e))
-        # 即便绑定失败，仍可用主动询问通道
+        log("监听发现端口 %d 失败（%s），改用主动询问与子网扫描" % (DISCOVERY_PORT, e))
         listener = None
-    log("正在局域网内寻找主控端…")
 
     hello = json.dumps({"service": "lanpush", "hello": 1, "name": socket.gethostname()}).encode("utf-8")
     sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -255,12 +342,10 @@ def discover(timeout: float = 8.0):
     except Exception:
         pass
 
-    end = time.time() + timeout
     last_hello = 0.0
     found = None
-    while time.time() < end and not found:
-        # 每 2 秒主动喊一次
-        if time.time() - last_hello >= 2.0:
+    while time.time() < udp_end and not found:
+        if time.time() - last_hello >= 1.5:
             for b in _local_broadcasts():
                 try:
                     sender.sendto(hello, (b, DISCOVERY_REPLY_PORT))
@@ -269,7 +354,7 @@ def discover(timeout: float = 8.0):
             last_hello = time.time()
 
         if listener is None:
-            time.sleep(0.4)
+            time.sleep(0.3)
             continue
         try:
             data, addr = listener.recvfrom(4096)
@@ -283,6 +368,11 @@ def discover(timeout: float = 8.0):
             continue
         if info.get("service") != "lanpush":
             continue
+        if not hint_port:
+            try:
+                hint_port = int(info.get("port") or 0)
+            except Exception:
+                pass
         server = _parse_server(info, addr)
         if server:
             found = server
@@ -295,9 +385,17 @@ def discover(timeout: float = 8.0):
         pass
     if listener is not None:
         listener.close()
-    if not found:
-        log("没有找到主控端广播（已尝试广播监听 + 主动询问）")
-    return found
+    if found:
+        return found
+
+    ports = [hint_port, 8080] if hint_port and hint_port != 8080 else [8080]
+    r = _scan_subnet(ports, time.time() + max(2.5, timeout - (time.time() - start)))
+    if r:
+        log("通过 HTTP 扫描找到主控端：%s（%s）" % (r["server"], r["name"]))
+        return r["server"]
+    log("没有找到主控端（UDP 广播 + 主动询问 + 子网扫描均已尝试）")
+    log("排查建议：确认主控端已启动且两端在同一网段；以管理员运行「允许通过防火墙.bat」，或在托盘「设置主控地址」直接填写主控地址。")
+    return None
 
 
 # ---------------------------------------------------------------- 进度回报
@@ -713,6 +811,7 @@ def apply_update(base, aid, u):
 
 # ---------------------------------------------------------------- 主循环
 def main():
+    global FORCE_DISCOVER, MANUAL_SERVER
     cfg = load_config()
     args = sys.argv[1:]
     for i, a in enumerate(args):
@@ -731,7 +830,19 @@ def main():
     fail_streak = 0
 
     while STATUS["running"]:
-        if not base or fail_streak >= 3:
+        if MANUAL_SERVER:
+            base = MANUAL_SERVER
+            MANUAL_SERVER = ""
+            fail_streak = 0
+            FORCE_DISCOVER = False
+            cfg["server"] = base
+            save_config(cfg)
+            log("使用手动设置的主控地址：%s" % base)
+        elif FORCE_DISCOVER:
+            FORCE_DISCOVER = False
+            base = ""
+            fail_streak = 3
+        if not base or fail_streak >= 2:
             found = discover(8)
             if found:
                 base = found
@@ -791,7 +902,7 @@ def main():
         except Exception as e:
             fail_streak += 1
             log("连接主控端失败（第 %d 次）：%s" % (fail_streak, e))
-            if fail_streak >= 3:
+            if fail_streak >= 2:
                 log("尝试重新发现主控端…")
             for _ in range(min(2 * fail_streak, 8)):
                 if not STATUS["running"]:
@@ -823,7 +934,28 @@ def _status_line():
     return "未连接主控，正在寻找…"
 
 
+def input_box(prompt: str, title: str = "LANPush", default: str = "") -> str:
+    """Windows 原生输入弹窗（PowerShell + VisualBasic，无需额外依赖）"""
+    if sys.platform != "win32":
+        return ""
+    ps = ("Add-Type -AssemblyName Microsoft.VisualBasic; "
+          "[Microsoft.VisualBasic.Interaction]::InputBox("
+          "$env:LP_PROMPT, $env:LP_TITLE, $env:LP_DEFAULT)")
+    env = dict(os.environ, LP_PROMPT=str(prompt), LP_TITLE=str(title), LP_DEFAULT=str(default))
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-Sta", "-Command", ps],
+            env=env, capture_output=True, timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return r.stdout.decode("utf-8", "replace").strip()
+    except Exception:
+        return ""
+
+
 def _tray_main():
+    global FORCE_DISCOVER, MANUAL_SERVER
+
     def show_log():
         try:
             os.startfile(str(LOG_PATH))
@@ -834,14 +966,33 @@ def _tray_main():
                 pass
 
     def rediscover():
-        # 清掉旧地址，下轮主循环会重新发现
+        global FORCE_DISCOVER
         try:
             cfg = load_config()
             cfg["server"] = ""
             save_config(cfg)
         except Exception:
             pass
+        FORCE_DISCOVER = True
         log("手动触发重新发现主控端")
+
+    def set_server():
+        global MANUAL_SERVER
+        try:
+            cur = load_config().get("server") or ""
+        except Exception:
+            cur = ""
+        val = input_box("请输入主控端地址，例如 http://192.168.1.6:8080", "设置主控地址", cur)
+        if not val:
+            return
+        val = val.strip().rstrip("/")
+        if val and not val.lower().startswith(("http://", "https://")):
+            val = "http://" + val
+        hostpart = val.split("//", 1)[-1]
+        if hostpart and ":" not in hostpart:
+            val += ":8080"
+        MANUAL_SERVER = val
+        log("已手动设置主控地址：%s" % val)
 
     def do_exit():
         STATUS["running"] = False
@@ -854,6 +1005,7 @@ def _tray_main():
     items = [
         (1001, "查看状态", lambda: msgbox(_status_line(), APP_NAME)),
         (1002, "重新寻找主控端", rediscover),
+        (1006, "设置主控地址", set_server),
         (1003, "查看运行日志", show_log),
         (1004, None, None),
         (1005, "退出被控端", do_exit),
