@@ -24,7 +24,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 APP_NAME = "LANPush 被控端"
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -1255,8 +1255,10 @@ def _tray_main():
     def do_exit():
         STATUS["running"] = False
         log("用户从托盘退出")
+        # stop_tray 会同步删除托盘图标（否则图标会残留到鼠标划过通知区才消失），
+        # 再给消息循环一点时间走完 WM_CLOSE → WM_DESTROY 清理。
         stop_tray()
-        time.sleep(0.15)
+        time.sleep(0.35)
         # 不能等主循环优雅退出（可能在长 sleep），直接结束
         os._exit(0)
 
@@ -1282,7 +1284,10 @@ def _tray_main():
             APP_NAME,
         )
 
-    autostart_label = "关闭开机自启" if autostart_enabled() else "开启开机自启"
+    def autostart_label():
+        """托盘菜单文字随开机自启状态实时变化"""
+        return "关闭开机自启" if autostart_enabled() else "开启开机自启"
+
     items = [
         (1001, "查看状态", show_status),
         (1002, "重新寻找主控端", rediscover),

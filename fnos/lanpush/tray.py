@@ -153,14 +153,39 @@ def _loword(v):
     return int(v) & 0xFFFF
 
 
-_ACTIVE = {"hwnd": None}
+_ACTIVE = {"hwnd": None, "nid": None}
+
+
+def _delete_icon_now() -> bool:
+    """立即从通知区删除托盘图标（不依赖消息循环）。
+
+    WM_CLOSE 是异步投递的消息：如果进程在消息循环再次取到它之前就退出了，
+    WM_DESTROY 不会执行、NIM_DELETE 也就没被调用，图标会残留在通知区，
+    直到鼠标划过该区域时被资源管理器当作孤儿图标回收。
+    因此退出流程必须同步删除图标。
+    """
+    if not IS_WINDOWS:
+        return False
+    nid = _ACTIVE.get("nid")
+    if nid is None:
+        return False
+    try:
+        _shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid))
+    except Exception:
+        pass
+    _ACTIVE["nid"] = None
+    return True
 
 
 def stop_tray():
-    """请求托盘消息循环退出，并触发 NIM_DELETE 清理托盘图标。"""
-    if IS_WINDOWS and _ACTIVE["hwnd"]:
+    """请求托盘消息循环退出，并立即清除托盘图标。"""
+    if not IS_WINDOWS:
+        return
+    _delete_icon_now()
+    hwnd = _ACTIVE.get("hwnd")
+    if hwnd:
         try:
-            _user32.PostMessageW(_ACTIVE["hwnd"], WM_CLOSE, 0, 0)
+            _user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
         except Exception:
             pass
 
@@ -171,6 +196,8 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
 
     title: 托盘图标悬浮提示
     items: [(命令ID, 菜单文字, 回调函数), ...]，命令ID 从 1001 开始且唯一
+           菜单文字可以是可调用对象（每次打开菜单时求值，用于「开启/关闭开机自启」
+           这类需要随状态变化的菜单项）
     on_double_click: 双击托盘图标的回调
     icon_id: 系统图标 ID（IDI_INFORMATION / IDI_APPLICATION / IDI_WARNING），作为兜底
     icon_path: 自定义 .ico 文件路径（优先使用）
@@ -180,7 +207,7 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
         return False
 
     icon_id = icon_id if icon_id is not None else IDI_INFORMATION
-    state = {"hwnd": None, "menu": {}, "nid": None, "proc": None, "custom_icon": None}
+    state = {"hwnd": None, "menu": {}, "proc": None, "custom_icon": None}
     callbacks = {int(cid): cb for cid, _label, cb in items}
 
     def build_menu():
@@ -189,7 +216,10 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
             if label is None:
                 _user32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
             else:
-                _user32.AppendMenuW(hmenu, MF_STRING, int(cid), label)
+                # 文字可以是可调用对象：每次弹出菜单时重新求值，
+                # 保证「开启/关闭开机自启」这类状态项实时反映当前状态
+                text = label() if callable(label) else label
+                _user32.AppendMenuW(hmenu, MF_STRING, int(cid), text)
         return hmenu
 
     @WNDPROC
@@ -229,9 +259,7 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
             elif msg == WM_CLOSE:
                 _user32.DestroyWindow(hwnd)
             elif msg == WM_DESTROY:
-                if state["nid"] is not None:
-                    _shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(state["nid"]))
-                    state["nid"] = None
+                _delete_icon_now()
                 if state.get("custom_icon"):
                     _user32.DestroyIcon(state["custom_icon"])
                     state["custom_icon"] = None
@@ -298,7 +326,7 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
         _ACTIVE["hwnd"] = None
         _user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
         return False
-    state["nid"] = nid
+    _ACTIVE["nid"] = nid
 
     if tip:
         nid.uFlags |= NIF_INFO
@@ -314,6 +342,8 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
             break
         _user32.TranslateMessage(ctypes.byref(msg))
         _user32.DispatchMessageW(ctypes.byref(msg))
+    # 消息循环结束（收到 WM_CLOSE）后确保图标已删除
+    _delete_icon_now()
     _ACTIVE["hwnd"] = None
     return True
 

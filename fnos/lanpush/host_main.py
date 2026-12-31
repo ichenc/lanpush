@@ -27,7 +27,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -1739,7 +1739,7 @@ def main():
         except Exception:
             pass
         stop_tray()
-        time.sleep(0.15)
+        time.sleep(0.35)
         os._exit(0)
 
     def res_path(rel):

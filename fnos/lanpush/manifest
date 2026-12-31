@@ -1,5 +1,5 @@
 appname=lanpush
-version=1.2.0
+version=1.2.1
 display_name=LANPush
 desc=局域网一对多文件分发工具：一台主控推文件到多台电脑，无人值守、断点续传、支持文件夹整包分发。开源仓库：https://github.com/ichenc/lanpush
 source=thirdparty
