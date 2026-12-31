@@ -1792,6 +1792,13 @@ function renderDeviceGrid() {
 }
 
 /* F19 版本与升级 */
+function manualRefresh() {
+  var btn = $("refreshDevBtn");
+  if (btn) { btn.classList.remove("refresh-spin"); void btn.offsetWidth; btn.classList.add("refresh-spin"); }
+  if (!ui.live) { toast("预览模式：设备列表已是最新"); return; }
+  poll();
+}
+
 function renderAll() {
   renderChrome(); renderFiles(); renderDevices(); renderTasks(); renderHistory();
   renderStats(); renderDeviceGrid();
