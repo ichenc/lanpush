@@ -7,6 +7,18 @@ APP_DIR="${TRIM_APPDEST}"
 LOG_FILE="${TRIM_PKGVAR}/app.log"
 PID_FILE="${TRIM_PKGVAR}/app.pid"
 
+# 应用实际安装根目录：从脚本自身位置推导（脚本位于 <root>/cmd/main），
+# 不写死任何绝对路径，兼容 fnOS 不同版本把 target 放在哪一层。
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+APP_ROOT=""
+for cand in "$SCRIPT_DIR/.." "$SCRIPT_DIR/../.." "$APP_DIR"; do
+  if [ -d "$cand" ]; then
+    APP_ROOT="$(cd "$cand" 2>/dev/null && pwd)"
+    break
+  fi
+done
+[ -n "$APP_ROOT" ] || APP_ROOT="$APP_DIR"
+
 # 运行时：优先 fnOS 的 python312 应用，其次系统自带 Python 3.8+
 detect_python() {
   local cand
@@ -50,15 +62,15 @@ find_main() {
   for cand in \
     "${TRIM_APPDEST}/app/host_main.py" \
     "${TRIM_APPDEST}/host_main.py" \
-    "/var/apps/${APPNAME}/app/host_main.py" \
-    "/var/apps/${APPNAME}/host_main.py" \
-    "/var/apps/${APPNAME}/target/app/host_main.py"; do
+    "${APP_ROOT}/app/host_main.py" \
+    "${APP_ROOT}/host_main.py" \
+    "${APP_ROOT}/target/app/host_main.py"; do
     if [ -f "$cand" ]; then
       echo "$cand"
       return 0
     fi
   done
-  for root in "${TRIM_APPDEST}" "/var/apps/${APPNAME}" "/var/apps/${APPNAME}/target"; do
+  for root in "${TRIM_APPDEST}" "$APP_ROOT" "${APP_ROOT}/target"; do
     [ -d "$root" ] || continue
     cand="$(find "$root" -maxdepth 4 -name host_main.py -type f 2>/dev/null | head -n 1)"
     if [ -n "$cand" ]; then
@@ -72,7 +84,7 @@ find_main() {
 dump_layout() {
   {
     echo "应用根目录内容："
-    for root in "${TRIM_APPDEST}" "/var/apps/${APPNAME}" "/var/apps/${APPNAME}/target"; do
+    for root in "${TRIM_APPDEST}" "$APP_ROOT" "${APP_ROOT}/target"; do
       [ -d "$root" ] || continue
       echo "--- $root ---"
       ls -la "$root" 2>&1 | head -n 20
@@ -128,7 +140,6 @@ start_app() {
   LANPUSH_GATEWAY_PREFIX="$GATEWAY_PREFIX" \
   LANPUSH_SOCKET="$SOCKET_PATH" \
   LANPUSH_PORT="$SERVICE_PORT" \
-  LANPUSH_TOKEN="${wizard_token:-}" \
     "$PYTHON" "$MAIN_PY" \
       --gateway --socket "$SOCKET_PATH" --port "$SERVICE_PORT" --no-browser \
       >> "$LOG_FILE" 2>&1 &

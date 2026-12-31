@@ -748,7 +748,7 @@ a.side-link { text-decoration: none; }
   .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .upgrade-grid { grid-template-columns: minmax(0, 1fr); }
   .tabbar {
-    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; left: 0; right: 0; bottom: 0;
     z-index: 50; padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--separator);
     background: var(--glass-bg);
@@ -832,7 +832,6 @@ a.side-link { text-decoration: none; }
   <div class="spacer"></div>
   <div class="status-pill" role="status" aria-live="polite">
     <span class="status-dot" id="dot"></span><span id="onlineTxt" class="tabular">在线 -/-</span>
-    <span class="badge warn" id="authWarn" hidden title="当前未启用访问令牌，请仅在可信内网使用控制台">未启用令牌</span>
   </div>
   <button class="icon-btn" id="themeBtn" onclick="cycleTheme()" aria-label="切换外观" title="切换外观：自动 / 浅色 / 深色"></button>
   <div class="menu-anchor">
@@ -869,20 +868,14 @@ a.side-link { text-decoration: none; }
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 12.5V3.5m0 0L5.8 6.7M9 3.5l3.2 3.2M3 12.5v1.8A1.2 1.2 0 0 0 4.2 15.5h9.6a1.2 1.2 0 0 0 1.2-1.2v-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         新建分发
       </button>
-      <button class="nav-btn" data-view="progress" aria-selected="false">
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6.3" stroke="currentColor" stroke-width="1.5"/><path d="M9 5.3V9l2.6 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        传输进度
-        <span class="nav-count" id="navTaskCount">0</span>
-      </button>
       <button class="nav-btn" data-view="history" aria-selected="false">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 4.5h12M3 9h12M3 13.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         分发历史
       </button>
       <button class="nav-btn" data-view="devices" aria-selected="false">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-        设备清单
+        设备列表
         <span class="nav-count" id="navDevCount">0</span>
-      </button>
       </button>
     </div>
     <div class="sidebar-foot">
@@ -1034,7 +1027,7 @@ a.side-link { text-decoration: none; }
               <span class="group-title">实时进度</span>
               <span class="t-cap secondary" id="liveTaskMeta">暂无进行中的任务</span>
               <div class="group-actions">
-                <button class="text-btn" onclick="showView('progress')">查看全部</button>
+                <button class="text-btn" id="clearProgressBtn" onclick="askClearProgress()" hidden>清空进度</button>
               </div>
             </div>
             <div class="group-body flush stack">
@@ -1044,28 +1037,7 @@ a.side-link { text-decoration: none; }
         </div>
       </section>
 
-      <!-- ========== 视图 2：传输进度 ========== -->
-      <section class="view" id="view-progress" aria-label="传输进度">
-        <div class="view-head">
-          <div>
-            <h1 class="t-title2">传输进度</h1>
-            <p class="sub">仅显示本次主控端运行期间的任务，关闭主控后自动清空。</p>
-          </div>
-          <div class="view-actions">
-            <div class="segmented" id="taskFilter" role="radiogroup" aria-label="筛选任务状态" style="--seg-count:4;--seg-index:0;grid-template-columns:repeat(4,1fr);min-width:300px">
-              <div class="thumb" aria-hidden="true"></div>
-              <button class="seg-btn" role="radio" aria-checked="true" data-filter="all" onclick="setTaskFilter('all')">全部</button>
-              <button class="seg-btn" role="radio" aria-checked="false" data-filter="running" onclick="setTaskFilter('running')">进行中</button>
-              <button class="seg-btn" role="radio" aria-checked="false" data-filter="done" onclick="setTaskFilter('done')">已完成</button>
-              <button class="seg-btn" role="radio" aria-checked="false" data-filter="failed" onclick="setTaskFilter('failed')">异常</button>
-            </div>
-            <button class="secondary-btn" onclick="askClearProgress()">清空进度</button>
-          </div>
-        </div>
-        <div class="task-list" id="allTasks"></div>
-      </section>
-
-      <!-- ========== 视图 3：分发历史 ========== -->
+      <!-- ========== 视图 2：分发历史 ========== -->
       <section class="view" id="view-history" aria-label="分发历史">
         <div class="view-head">
           <div>
@@ -1090,11 +1062,11 @@ a.side-link { text-decoration: none; }
         <div id="historyBox"></div>
       </section>
 
-      <!-- ========== 视图 4：设备清单（F16 在线率 / 最后在线） ========== -->
-      <section class="view" id="view-devices" aria-label="设备清单">
+      <!-- ========== 视图 3：设备列表（F16 在线率 / 最后在线） ========== -->
+      <section class="view" id="view-devices" aria-label="设备列表">
         <div class="view-head">
           <div>
-            <h1 class="t-title2">设备清单</h1>
+            <h1 class="t-title2">设备列表</h1>
             <p class="sub">在线率、最后在线时间、保存目录、可用空间与被控端版本一览。</p>
           </div>
           <div class="view-actions">
@@ -1103,8 +1075,6 @@ a.side-link { text-decoration: none; }
         </div>
         <div class="stats-strip" id="devStats"></div>
         <div class="dev-grid" id="devGrid"></div>
-      </section>
-
       </section>
 
     </div>
@@ -1117,10 +1087,6 @@ a.side-link { text-decoration: none; }
     <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 12.5V3.5m0 0L5.8 6.7M9 3.5l3.2 3.2M3 12.5v1.8A1.2 1.2 0 0 0 4.2 15.5h9.6a1.2 1.2 0 0 0 1.2-1.2v-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     新建分发
   </button>
-  <button class="tab-btn" data-view="progress" aria-selected="false">
-    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6.3" stroke="currentColor" stroke-width="1.5"/><path d="M9 5.3V9l2.6 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    进度
-  </button>
   <button class="tab-btn" data-view="history" aria-selected="false">
     <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 4.5h12M3 9h12M3 13.5h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
     历史
@@ -1128,7 +1094,6 @@ a.side-link { text-decoration: none; }
   <button class="tab-btn" data-view="devices" aria-selected="false">
     <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
     设备
-  </button>
   </button>
 </nav>
 
@@ -1152,31 +1117,19 @@ a.side-link { text-decoration: none; }
    F16 在线率/最后在线统计 · F19 被控端版本管理与远程升级
    ========================================================================== */
 "use strict";
-/* 统一网关前缀与管理令牌：网关入口为 /app/lanpush，独立端口为 "" */
+/* 统一网关前缀：网关入口为 /app/lanpush，独立端口为 "" */
 var LP_PREFIX = (function () {
   var m = (location.pathname || "").match(/^\/app\/[^/]+/);
   return m ? m[0] : "";
 })();
-var LP_TOKEN = (function () {
-  var m = (location.search || "").match(/[?&]token=([^&]+)/);
-  if (!m) {
-    var c = (document.cookie || "").match(/(?:^|;\s*)lp_token=([^;]+)/);
-    return c ? decodeURIComponent(c[1]) : "";
-  }
-  return decodeURIComponent(m[1].replace(/\+/g, " "));
-})();
-function apiUrl(path) {
-  var u = LP_PREFIX + path;
-  if (!LP_TOKEN) return u;
-  return u + (u.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(LP_TOKEN);
-}
+function apiUrl(path) { return LP_PREFIX + path; }
 function apiFetch(path, opts) { return fetch(apiUrl(path), opts); }
 var $ = function (id) { return document.getElementById(id); };
 var GITHUB_REPO = "https://github.com/ichenc/lanpush";
 var state = { agents: [], repo: [], tasks: [], history: [], host: {}, version: "", stats: null };
 var ui = {
   view: "compose", selDev: new Set(), selFile: new Set(), policy: "auto",
-  taskFilter: "all", collapsed: new Set(), histQuery: "", fileQuery: "", devQuery: "", devFilter: "all",
+  collapsed: new Set(), histQuery: "", fileQuery: "", devQuery: "", devFilter: "all",
   live: false, busy: false, theme: "auto", fontScale: 1, notify: true,
 };
 var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "" };
@@ -1257,7 +1210,7 @@ function toggleNotify() {
 }
 
 /* ---------- 导航 ---------- */
-var VIEWS = ["compose", "progress", "history", "devices"];
+var VIEWS = ["compose", "history", "devices"];
 function showView(v) {
   ui.view = v;
   VIEWS.forEach(function (name) { $("view-" + name).classList.toggle("active", name === v); });
@@ -1394,7 +1347,7 @@ function demoState() {
     });
   }
   var s = {
-    app: "LANPush", version: "1.1.0",
+    app: "LANPush", version: "1.2.0",
     host: { url: "http://192.168.1.100:8080", repo: "C:\\LANPush\\待分发", hostname: "主控电脑-DESKTOP" },
     agents: agents, repo: repo, tasks: [running, done], history: hist, defaultDir: "",
   };
@@ -1445,8 +1398,8 @@ function poll() {
     .then(function (r) {
       if (r.status === 401) {
         $("dot").className = "status-dot";
-        $("onlineTxt").textContent = "需要访问授权";
-        $("tip").textContent = "请从飞牛应用中心打开 LANPush，或在地址栏追加 ?token=主控端访问令牌后刷新。";
+        $("onlineTxt").textContent = "需要登录 NAS";
+        $("tip").textContent = "请登录飞牛 NAS 后，从应用中心打开 LANPush；直连地址仅限可信内网使用。";
         $("tip").className = "cta-note bad";
         throw new Error("auth");
       }
@@ -1484,12 +1437,10 @@ function renderChrome() {
   var st = state.stats || computeStats(state);
   $("onlineTxt").textContent = "在线 " + st.online + "/" + st.total;
   $("dot").className = "status-dot" + (st.online ? " on" : "");
-  if ($("authWarn")) $("authWarn").hidden = !state.directConsole;
   $("composeOnlineBadge").textContent = "在线 " + st.online + "/" + st.total;
   $("composeOnlineBadge").className = "badge " + (st.online ? "on" : "off");
   $("composeRateBadge").textContent = "在线率 " + st.rate + "%";
   $("navDevCount").textContent = String(st.total);
-  $("navTaskCount").textContent = String((state.tasks || []).length);
   $("repoBadge").textContent = "仓库 " + (state.repo || []).length + " 项";
   if (!ui.live) return;
   if (!$("dir").dataset.touched && state.defaultDir) $("dir").value = state.defaultDir;
@@ -1608,7 +1559,7 @@ function statusText(st) {
 function badgeClass(st) {
   return { done: "done", partial: "partial", failed: "failed", cancelled: "cancelled", error: "failed", running: "running" }[st] || "";
 }
-function renderTaskCard(t, compact) {
+function renderTaskCard(t) {
   var labels = t.labels || (t.files || []).map(function (f) { return f.rel || f.name; });
   var fnames = labels.length > 3 ? labels.slice(0, 2).join("、") + " 等 " + labels.length + " 项" : labels.join("、");
   var active = t.status === "running" || t.status === "pending";
@@ -1644,24 +1595,16 @@ function renderTasks() {
   }).join("~");
   if (sig === sigs.task) return;
   sigs.task = sig;
-  var top = tasks[0];
-  $("liveTasks").innerHTML = tasks.length ? renderTaskCard(top, true) : emptyHtml("暂无正在进行的分发", "开始分发后，每台设备的实时进度会显示在这里。");
-  $("liveTaskMeta").textContent = top ? (statusText(top.status) + " · " + Object.keys(top.agents || {}).length + " 台") : "暂无进行中的任务";
-  var filtered = tasks.filter(function (t) {
-    if (ui.taskFilter === "all") return true;
-    if (ui.taskFilter === "running") return t.status === "running" || t.status === "pending";
-    if (ui.taskFilter === "done") return t.status === "done";
-    return ["error", "failed", "partial", "cancelled"].indexOf(t.status) >= 0;
-  });
-  var tf = $("taskFilter");
-  tf.style.setProperty("--seg-index", ["all", "running", "done", "failed"].indexOf(ui.taskFilter));
-  tf.querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.filter === ui.taskFilter)); });
-  $("allTasks").innerHTML = filtered.length
-    ? filtered.map(function (t) { return renderTaskCard(t, false); }).join("")
-    : emptyHtml("没有符合条件的任务", "切换筛选条件，或新建一次分发。");
-  $("allTasks").querySelectorAll("[data-cancel]").forEach(function (b) {
-    b.onclick = function () { cancelTask(b.dataset.cancel); };
-  });
+  // 首页「实时进度」卡片自包含：列出本次运行期间的全部任务，可逐个取消
+  $("liveTasks").innerHTML = tasks.length
+    ? tasks.map(function (t) { return renderTaskCard(t); }).join("")
+    : emptyHtml("暂无正在进行的分发", "开始分发后，每台设备的实时进度会显示在这里。");
+  var running = tasks.filter(function (t) { return t.status === "running" || t.status === "pending"; });
+  $("liveTaskMeta").textContent = tasks.length
+    ? (tasks.length + " 个任务 · " + running.length + " 个进行中")
+    : "暂无进行中的任务";
+  var cp = $("clearProgressBtn");
+  if (cp) cp.hidden = !tasks.length;
   $("liveTasks").querySelectorAll("[data-cancel]").forEach(function (b) {
     b.onclick = function () { cancelTask(b.dataset.cancel); };
   });
@@ -1814,7 +1757,6 @@ function setPolicy(p) {
   });
   if ($("composeSummary")) updateSelectionSummary();
 }
-function setTaskFilter(f) { ui.taskFilter = f; sigs.task = ""; renderTasks(); }
 function setDevFilter(f) {
   ui.devFilter = f;
   $("devFilterSeg").style.setProperty("--seg-index", ["all", "online"].indexOf(f));
@@ -2014,10 +1956,10 @@ function askForgetStale() {
   });
 }
 function askShutdown() {
-  showAlert("退出主控端？", "退出后网页将无法访问，所有被控端会变为离线。下次双击 LANPush-Host.exe 即可恢复。", "退出主控端", true, function () {
+  showAlert("退出主控端？", "退出后网页将无法访问，所有被控端会变为离线。下次双击主控端程序即可恢复。", "退出主控端", true, function () {
     if (!ui.live) { toast("预览模式：主控端未运行"); return; }
     post("/api/shutdown").then(function () {
-      document.body.innerHTML = '<div style="height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--label-secondary);font-size:15px"><strong style="color:var(--label);font-size:22px">主控端已退出</strong><span>可以关闭此页面，或双击 LANPush-Host.exe 重新启动。</span></div>';
+      document.body.innerHTML = '<div style="height:100dvh;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--label-secondary);font-size:15px"><strong style="color:var(--label);font-size:22px">主控端已退出</strong><span>可以关闭此页面，或双击主控端程序重新启动。</span></div>';
     }).catch(function () {});
   });
 }

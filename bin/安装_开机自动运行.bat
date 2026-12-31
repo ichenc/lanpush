@@ -2,11 +2,16 @@
 chcp 936 >nul 2>&1
 title LANPush 被控端 安装
 cd /d "%~dp0"
-set "EXE=%~dp0LANPush-Agent.exe"
-if not exist "%EXE%" (
+rem 自动定位版本化的被控端程序（LANPush-Agent-1.2.0.exe），取最后写入的一个
+set "EXE="
+for %%F in ("%~dp0LANPush-Agent-*.exe") do set "EXE=%%F"
+if not defined EXE (
+  if exist "%~dp0LANPush-Agent.exe" set "EXE=%~dp0LANPush-Agent.exe"
+)
+if not defined EXE (
   echo.
-  echo   [错误] 没找到 LANPush-Agent.exe
-  echo   请把本文件和 LANPush-Agent.exe 放在同一个文件夹里再运行。
+  echo   [错误] 没找到 LANPush-Agent 程序
+  echo   请把本文件和 LANPush-Agent-版本号.exe 放在同一个文件夹里再运行。
   echo.
   pause
   exit /b 1
@@ -26,7 +31,7 @@ reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v LANPushAgent /t 
 if errorlevel 1 (
   echo.
   echo   [错误] 写入开机自启失败，可能被安全软件拦截。
-  echo   可以跳过自启：直接双击 LANPush-Agent.exe 也能用，只是每次开机要手动开一次。
+  echo   可以跳过自启：直接双击被控端程序也能用，只是每次开机要手动开一次。
   echo.
   pause
   exit /b 1

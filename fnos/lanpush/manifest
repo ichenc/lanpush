@@ -1,7 +1,7 @@
 appname=lanpush
-version=1.1.0
-display_name=LANPush 局域网分发
-desc=局域网设备自动发现、文件与文件夹批量分发、断点续传、传输历史与远程升级。
+version=1.2.0
+display_name=LANPush
+desc=局域网一对多文件分发工具：一台主控推文件到多台电脑，无人值守、断点续传、支持文件夹整包分发。开源仓库：https://github.com/ichenc/lanpush
 source=thirdparty
 platform=all
 maintainer=ichenc
@@ -13,4 +13,4 @@ ctl_stop=true
 # 控制台走飞牛统一网关；独立 TCP 端口保留给 Windows 被控端自动发现与下载
 service_port=8080
 checkport=true
-changelog=修复分发/取消/升级状态机，补齐管理鉴权与 fnOS 统一网关适配，按 HIG 优化界面
+changelog=移除访问令牌机制（网关登录态鉴权），精简界面：删除重复的传输进度视图、首页实时进度自包含，设备清单更名设备列表

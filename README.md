@@ -6,8 +6,8 @@
 
 | 形态 | 主控端运行位置 | 适合场景 | 被控端 |
 |---|---|---|---|
-| Windows exe | 任意 Windows 电脑，`bin/LANPush-Host.exe` 双击即用 | 临时分发、已有常开电脑 | `LANPush-Agent.exe` |
-| 飞牛 NAS FPK | 飞牛 NAS 应用中心安装，7×24 常驻 | 长期无人值守、文件仓库上 NAS、手机/任意终端访问 | `LANPush-Agent.exe`（不变） |
+| Windows exe | 任意 Windows 电脑，`bin/LANPush-Host-<版本>.exe` 双击即用 | 临时分发、已有常开电脑 | `LANPush-Agent-<版本>.exe` |
+| 飞牛 NAS FPK | 飞牛 NAS 应用中心安装，7×24 常驻 | 长期无人值守、文件仓库上 NAS、手机/任意终端访问 | `LANPush-Agent-<版本>.exe`（不变） |
 
 ## 特性
 
@@ -15,7 +15,7 @@
 - **一对多群发**：勾选多台设备一次下发，每台独立进度条
 - **零配置被控端**：三通道自动发现（收主控 UDP 广播 + 主动询问 + 本网段 HTTP `/api/ping` 扫描），不依赖主控自报 IP，多网卡 / 防火墙拦截广播 / AP 隔离环境也能连上；托盘可一键重新发现或直接设置主控地址
 - **系统托盘**：两端常驻任务栏托盘，右键打开控制台 / 重新发现 / 设置主控地址 / 查看日志 / 退出，双击快捷操作；被控端防重复启动，双开不会出现两个托盘
-- **在线率与最后在线**（F16）：主控制台显示在线率，设备清单展示在线/总数、最近心跳、低磁盘空间与长期离线提醒；设备列表支持按「全部 / 在线 / 待升级」筛选与名称/IP 搜索
+- **在线率与最后在线**（F16）：主控制台显示在线率，设备列表展示在线/总数、最近心跳、低磁盘空间与长期离线提醒；支持按「全部 / 在线」筛选与名称/IP 搜索
 - **被控端轻量常驻**：常驻内存约 30 MB、几乎不产生流量；托盘菜单可一键开启/关闭开机自启（写入当前用户启动项，无需管理员权限）
 - **分发进度 / 历史分离**：进度只显示本次、关闭主控自动清空；历史按电脑名分组长期保存每台收过什么文件，支持搜索与导出 CSV
 - **断点续传**：1MB 分块 + HTTP Range，断网 / 重启后从断点继续
@@ -31,12 +31,12 @@
 
 ### 方式 A：Windows 主控（exe）
 
-1. 把 `bin/LANPush-Host.exe` 放到主控电脑，双击运行（首次弹防火墙时选「专用网络」并允许）。主控端与被控端均有单实例保护，重复双击只会打开已有控制台，不会多出托盘图标。
+1. 把 `bin/LANPush-Host-<版本>.exe` 放到主控电脑，双击运行（首次弹防火墙时选「专用网络」并允许）。主控端与被控端均有单实例保护，重复双击只会打开已有控制台，不会多出托盘图标。
 2. 打开页面顶部显示的地址（默认 `http://127.0.0.1:8080`），点「打开文件夹」，把要发的文件或文件夹放进弹出的 `待分发` 目录。侧边栏「仓库地址」指向 GitHub 仓库 `https://github.com/ichenc/lanpush`，点击打开项目页，右侧小图标可复制地址。
 
 ### 方式 B：飞牛 NAS 主控（FPK 原生应用）
 
-1. 在飞牛 NAS「应用中心 → 安装 FPK」导入 `lanpush-<版本>.fpk`（如 `lanpush-1.1.0.fpk`，选择要存放的卷，如 `/vol1`）；也可用 `fnos-cli app install-fpk lanpush-1.1.0.fpk --volume-id <卷ID> --yes` 安装。
+1. 在飞牛 NAS「应用中心 → 安装 FPK」导入 `lanpush-<版本>.fpk`（如 `lanpush-1.2.0.fpk`，选择要存放的卷，如 `/vol1`）；也可用 `fnos-cli app install-fpk lanpush-1.2.0.fpk --volume-id <卷ID> --yes` 安装。
 2. 安装后应用自动启动，在应用详情页打开控制台，或浏览器访问 `http://<NAS_IP>:8080`（以应用详情页显示的实际端口为准）。
 3. 在 NAS「文件管理」或 SMB 中打开共享目录 `lanpush/repo`（安装时自动创建），直接放文件即可，网页点「刷新」即能看到；`data/` 下保存配置与分发历史，随 NAS 存储池持久保存。
 4. 飞牛「设置 → 安全 / 防火墙」放行 **TCP 8080、UDP 8098/8099**：TCP 供网页与被控端下载，UDP 供被控端自动发现。
@@ -44,7 +44,7 @@
 
 ### 被控端（两种主控通用）
 
-1. 把 `bin/` 里的 `LANPush-Agent.exe` 和 `安装_开机自动运行.bat` 拷到每台被控电脑（建议 `C:\LANPush` 这样的无空格路径），双击安装脚本。
+1. 把 `bin/` 里的 `LANPush-Agent-<版本>.exe` 和 `安装_开机自动运行.bat` 拷到每台被控电脑（建议 `C:\LANPush` 这样的无空格路径），双击安装脚本。
 2. 设备自动出现在网页列表 → 勾文件、勾设备 → 点「开始分发」（`⌘/Ctrl + Enter` 也可直接分发）。同网段自动发现；跨网段或 AP 隔离时，右键被控端托盘「设置主控地址」填 `http://<主控IP>:8080`（Windows 主控填电脑 IP，NAS 主控填 NAS IP）。
 3. 后续要批量升级被控端：在「版本与升级」上传新版 exe，选择升级范围和灰度比例后推送，无需逐台拷盘。
 
@@ -54,10 +54,11 @@
 
 v1.1.0 起，网页端的「版本与升级」模块已下线，不再提供在线灰度推送。升级被控端改为最朴素可靠的方式：
 
-1. 用新版源码重新打包 `LANPush-Agent.exe`（版本号见源码 `VERSION`）。
+1. 用新版源码打包（`python build_win.py`），产物为 `bin/LANPush-Agent-<版本>.exe`。
 2. 把新版 exe 放到被控端电脑，用普通「文件分发」把它推过去（这正是本工具的主功能）。
 3. 被控端无法覆盖正在运行的自身 exe，因此先在托盘菜单点「退出被控端」，再覆盖 exe，然后重新运行（或重新安装开机自启）。
 4. `data/` 目录不在替换范围内，**机器 ID 与接收目录配置保持不变**，设备仍是同一台。
+5. exe 文件名带版本号，升级后新文件与旧文件同名不同名都可能存在：删掉旧版本文件后重新运行新版即可；被控端每次启动会自动把开机自启注册表项修正为当前 exe 路径，不会因为改名而失效。
 
 > 历史说明：主控端接口层仍保留 `/api/upgrade*` 相关实现以便兼容旧被控端与外部脚本，但界面已不再暴露入口。
 
@@ -65,8 +66,8 @@ v1.1.0 起，网页端的「版本与升级」模块已下线，不再提供在�
 
 ```
 bin/                     免安装 exe 与被控端安装脚本（直接用这个）
-  LANPush-Host.exe       主控端，双击运行
-  LANPush-Agent.exe      被控端，后台静默运行
+  LANPush-Host-<版本>.exe    主控端，双击运行
+  LANPush-Agent-<版本>.exe   被控端，后台静默运行
   安装_开机自动运行.bat
   卸载_取消自动运行.bat
   允许通过防火墙.bat     被控端搜不到主控端时，右键「以管理员身份运行」放行端口
@@ -103,7 +104,7 @@ pyinstaller --onefile --noconsole --name LANPush-Host --icon "icons\host.ico" --
 pyinstaller --onefile --noconsole --name LANPush-Agent --icon "icons\agent.ico" --add-data "icons;icons" --hidden-import tray agent_main.py
 ```
 
-打包时若 `--add-data` 用相对路径报错，把 `web` 换成其绝对路径即可。主控 web 资源改动后，**必须重新打包 `LANPush-Host.exe`**、并重建飞牛 FPK 包才会生效。
+Windows 端用 `python build_win.py` 打包，产物名自动带版本号（`LANPush-Host-<版本>.exe` / `LANPush-Agent-<版本>.exe`）；飞牛端用 `python fnos/build.py --package`，产物为 `lanpush-<版本>.fpk`。主控 web 资源改动后，**必须重新打包并重建 FPK** 才会生效。
 
 ### 在飞牛 NAS 上运行 / 构建 FPK
 
@@ -114,12 +115,11 @@ pyinstaller --onefile --noconsole --name LANPush-Agent --icon "icons\agent.ico" 
 | `LANPUSH_DATA` / `TRIM_PKGVAR` | 配置、历史、升级包目录 | `<程序目录>/data` |
 | `LANPUSH_REPO` / `TRIM_DATA_SHARE_PATHS` | 待分发文件仓库 | `<程序目录>/待分发` |
 | `LANPUSH_PORT` / `TRIM_SERVICE_PORT` | 独立 TCP 监听端口（供被控端发现与下载） | `8080`（被占用自动顺延） |
-| `LANPUSH_TOKEN` / `TRIM_API_TOKEN` | 管理接口访问令牌（独立端口模式建议设置） | 空（网关模式由 NAS 登录态保护） |
 | `LANPUSH_GATEWAY` / `LANPUSH_SOCKET` | 统一网关模式与 Unix Socket 路径 | 关闭 |
 
-直接运行：`LANPUSH_DATA=/vol1/1000/lanpush/data LANPUSH_REPO=/vol1/1000/lanpush/待分发 LANPUSH_TOKEN=你的令牌 python3 host_main.py`
+直接运行：`LANPUSH_DATA=/vol1/1000/lanpush/data LANPUSH_REPO=/vol1/1000/lanpush/待分发 python3 host_main.py`
 
-构建飞牛原生应用：`python fnos/build.py --package` 同步源码与图标并打包，产物名固定为 `lanpush-<版本>.fpk`（如 `lanpush-1.1.0.fpk`，上架需签名）。在飞牛应用中心「安装 FPK」导入，或用 `fnos-cli app install-fpk lanpush-1.1.0.fpk --volume-id <卷ID> --yes`。FPK 通过统一网关 `/app/lanpush` 提供控制台（Unix Socket `app.sock`），同时保留 TCP 端口供 Windows 被控端自动发现与下载；共享目录 `lanpush/repo` 可直接通过文件管理 / SMB 放文件。
+构建飞牛原生应用：`python fnos/build.py --package` 同步源码与图标并打包，产物名固定为 `lanpush-<版本>.fpk`（如 `lanpush-1.2.0.fpk`，上架需签名）。在飞牛应用中心「安装 FPK」导入，或用 `fnos-cli app install-fpk lanpush-1.2.0.fpk --volume-id <卷ID> --yes`。FPK 通过统一网关 `/app/lanpush` 提供控制台（Unix Socket `app.sock`），同时保留 TCP 端口供 Windows 被控端自动发现与下载；共享目录 `lanpush/repo` 可直接通过文件管理 / SMB 放文件。
 
 ## 端口与配置
 
@@ -147,11 +147,11 @@ pyinstaller --onefile --noconsole --name LANPush-Agent --icon "icons\agent.ico" 
 
 ## 安全
 
-数据全程只在局域网内，不连外网。管理接口（状态、上传、分发、取消、升级、清空、退出）需要鉴权：
+数据全程只在局域网内，不连外网。v1.2.0 起不再使用访问令牌，鉴权模型简化为两条：
 
-- **飞牛 NAS 网关入口**：由 NAS 登录态与 `X-Trim-Userid` 保护；直接访问独立 TCP 端口且无令牌会被拒绝。
-- **独立端口模式**：设置 `LANPUSH_TOKEN` 后，浏览器用 `?token=<令牌>` 打开控制台（前端自动携带），被控端从发现应答获取令牌并在请求头 `X-LANPush-Token` 中透传；旧版被控端心跳保持兼容，但送错令牌会被拒绝。
-- 被控端通道（心跳/进度/下载）不强制令牌以兼容旧版 exe；仍建议只部署在可信内网，并用防火墙把端口限制到指定网段。
+- **飞牛 NAS 网关入口**：由 fnOS 自身的 NAS 登录态保护（网关校验会话后才转发到应用），未登录的会话打不开控制台。
+- **直连 TCP 端口**：`http://<NAS_IP>:8080` 与 Windows 主控端一样，**不做鉴权**，任何能访问该端口的设备都能下发文件。请只在可信内网使用，并用防火墙把 8080 限制到指定网段；Windows 端可用 `bin/允许通过防火墙.bat` 放行规则并限定为「专用网络」。
+- 被控端通道（心跳/进度/下载）同样不鉴权，以兼容旧版 exe。
 
 exe 未做数字签名，首次运行 Windows SmartScreen 可能提示，选「更多信息 → 仍要运行」。若被控端搜不到主控端，按以下顺序排查：① 双击被控端托盘「查看运行日志」看 `data/agent.log` 中本机 IP、广播目标及三通道结果；② 右键被控端托盘「设置主控地址」填入主控网页实际地址（如 `http://192.168.1.6:8080`），可立即绕过自动发现；③ 右键以管理员身份运行 `bin/允许通过防火墙.bat` 放行专用网络的 UDP 8098/8099 与 TCP 8080-8091；④ 确认两端在同一局域网（无线 AP 隔离、访客网络、不同 VLAN 会阻断广播与子网扫描）。请只使用官方发布的 exe，勿从不可信来源获取。
 

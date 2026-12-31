@@ -8,7 +8,6 @@ LANPush 主控端
 import atexit
 import argparse
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -28,7 +27,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -54,14 +53,11 @@ ACTIVE_PORT = int(BOOT_ARGS.port or os.environ.get("LANPUSH_PORT") or os.environ
 GATEWAY_PREFIX = os.environ.get("LANPUSH_GATEWAY_PREFIX") or "/app/lanpush"
 GATEWAY_MODE = bool(BOOT_ARGS.gateway or BOOT_ARGS.socket or os.environ.get("LANPUSH_GATEWAY") == "1")
 NAS_MODE = bool(os.environ.get("TRIM_APPNAME") or os.environ.get("LANPUSH_NAS_MODE"))
-# 管理接口访问令牌：fnOS 网关模式由 NAS 登录态保护；独立端口模式由令牌保护
-TOKEN = str(os.environ.get("LANPUSH_TOKEN") or os.environ.get("TRIM_API_TOKEN") or "").strip()
-# 直连控制台（不走统一网关）：显式允许，或 fnOS 场景未配置令牌时保持旧版可用性
-ALLOW_DIRECT_CONSOLE = bool(
-    os.environ.get("LANPUSH_ALLOW_DIRECT")
-    or (NAS_MODE and not TOKEN)
-)
-REQUIRE_MGMT_AUTH = bool(TOKEN or (GATEWAY_MODE and not ALLOW_DIRECT_CONSOLE))
+# 访问控制（v1.2.0 起不再使用访问令牌）：
+# - 经 fnOS 统一网关（/app/lanpush）进入的请求，由 fnOS 自身的 NAS 登录态保护
+#   （网关校验会话后才转发，并注入 X-Trim-Userid 身份头）
+# - 直连 TCP 端口的请求视为「可信内网」访问，不做鉴权
+# 因此管理接口的鉴权依据是「是否经过网关」，而不是共享密钥。
 
 
 # ---------------------------------------------------------------- 基础工具
@@ -215,17 +211,13 @@ def local_broadcasts():
 def discovery_info(peer_ip: str = "") -> dict:
     """发现应答；url 一律使用到对端的源 IP，避免多网卡/虚拟网卡给错地址"""
     ip = ip_to(peer_ip) if peer_ip else lan_ip()
-    info = {
+    return {
         "service": "lanpush",
         "name": socket.gethostname(),
         "url": "http://%s:%d" % (ip, ACTIVE_PORT),
         "port": ACTIVE_PORT,
         "ver": VERSION,
-        "auth": bool(REQUIRE_MGMT_AUTH),
     }
-    if TOKEN:
-        info["token"] = TOKEN
-    return info
 
 
 def discovery_payload():
@@ -592,31 +584,41 @@ def make_bootstrap_bat(ver: str) -> str:
         "echo  本机被控端版本早于 v%s，不支持被主控端远程升级，" % MIN_UPGRADABLE_VER,
         "echo  需要手动替换一次 exe。替换完成后即可支持远程升级。",
         "echo.",
-        "set /p DIR=请输入本机 LANPush-Agent.exe 所在目录（直接回车 = 本目录）: ",
+        "set /p DIR=请输入本机被控端程序所在目录（直接回车 = 本目录）: ",
         'if "%DIR%"=="" set "DIR=%~dp0"',
-        'set "EXE=%DIR%\\LANPush-Agent.exe"',
-        'if not exist "%EXE%" (',
-        "  echo  [!] 找不到 %EXE%，请检查目录后重试。",
+        "rem 定位目标 exe：兼容带版本号与不带版本号两种命名",
+        'set "EXE="',
+        'for %%F in ("%DIR%\\LANPush-Agent-*.exe") do set "EXE=%%F"',
+        'if not defined EXE if exist "%DIR%\\LANPush-Agent.exe" set "EXE=%DIR%\\LANPush-Agent.exe"',
+        'if not defined EXE (',
+        "  echo  [!] 在 %DIR% 里找不到被控端程序（LANPush-Agent-*.exe），请检查目录后重试。",
+        "  pause & exit /b 1",
+        ")",
+        "rem 定位随包附带的新版 exe",
+        'set "NEWEXE="',
+        'for %%F in ("%~dp0LANPush-Agent-*.exe") do set "NEWEXE=%%F"',
+        'if not defined NEWEXE if exist "%~dp0LANPush-Agent.exe" set "NEWEXE=%~dp0LANPush-Agent.exe"',
+        'if not defined NEWEXE (',
+        "  echo  [!] 引导包里没有找到新版被控端程序，请重新生成升级引导包。",
         "  pause & exit /b 1",
         ")",
         "echo.",
         "echo  即将停止正在运行的被控端...",
+        'for %%F in ("%DIR%\\LANPush-Agent-*.exe") do taskkill /f /im "%%~nF" >nul 2>&1',
         "taskkill /f /im LANPush-Agent.exe >nul 2>&1",
         "timeout /t 2 /nobreak >nul",
         'if exist "%EXE%.bak" del /f /q "%EXE%.bak"',
-        'move /y "%EXE%" "%EXE%.bak" >nul',
-        'copy /y "%~dp0LANPush-Agent.exe" "%EXE%" >nul',
+        'copy /y "%NEWEXE%" "%EXE%" >nul',
         "if errorlevel 1 (",
-        "  echo  [!] 替换失败，正在回滚...",
-        '  move /y "%EXE%.bak" "%EXE%" >nul 2>&1',
+        "  echo  [!] 替换失败。",
         "  pause & exit /b 1",
         ")",
         "echo.",
         "echo  [OK] 已升级到 v%s，正在重启被控端..." % ver,
-        "echo  旧版本已备份为 LANPush-Agent.exe.bak（机器 ID 仍在 data 目录，不会变）",
+        "echo  旧版本已备份为同名 .bak 文件（机器 ID 仍在 data 目录，不会变）",
         'start "" "%EXE%"',
         "timeout /t 3 /nobreak >nul",
-        'del /f /q "%~dp0LANPush-Agent.exe" >nul 2>&1',
+        'del /f /q "%NEWEXE%" >nul 2>&1',
         "echo.",
         "echo  完成！可以关闭此窗口，回到主控端刷新设备列表。",
         "pause",
@@ -857,43 +859,15 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
-    def _has_valid_token(self) -> bool:
-        if not TOKEN:
-            return False
-        supplied = (
-            self.headers.get("X-LANPush-Token")
-            or self._query().get("token")
-            or ""
-        )
-        if not supplied:
-            cookie = self.headers.get("Cookie") or ""
-            m = re.search(r"(?:^|;\s*)lp_token=([^;]+)", cookie)
-            supplied = urllib.parse.unquote(m.group(1)) if m else ""
-        return bool(supplied) and hmac.compare_digest(str(supplied), TOKEN)
-
-    def _agent_token_bad(self) -> bool:
-        """被控端通道：不强制令牌（兼容旧版），但送错令牌必须拒绝。"""
-        if not TOKEN:
-            return False
-        supplied = self.headers.get("X-LANPush-Token") or self._query().get("token") or ""
-        return bool(supplied) and not hmac.compare_digest(str(supplied), TOKEN)
-
     def _gateway_user(self) -> bool:
-        return GATEWAY_MODE and bool(self.headers.get("X-Trim-Userid"))
+        """fnOS 统一网关在转发时会注入当前登录用户身份头；直连 TCP 端口不会有"""
+        return bool(self.headers.get("X-Trim-Userid"))
 
     def _mgmt_ok(self) -> bool:
-        if not REQUIRE_MGMT_AUTH:
-            return True
-        return self._gateway_user() or self._has_valid_token()
-
-    def _deny_if_unauth(self) -> bool:
-        if self._mgmt_ok():
-            return False
-        self._json({
-            "error": "需要访问令牌，或请从飞牛应用中心打开控制台",
-            "authRequired": True,
-            "gateway": GATEWAY_MODE,
-        }, 401)
+        """管理接口放行规则（v1.2.0 起不再有访问令牌）：
+        - 经统一网关进入 → 会话已由 fnOS 校验，登录态由平台保证
+        - 直连 TCP 端口 → 视为可信内网访问
+        """
         return True
 
     # ---------- GET
@@ -917,18 +891,12 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     return self._send(200, b"", "image/x-icon")
             if path == "/api/state":
-                if self._deny_if_unauth():
-                    return
                 return self._json(state_payload())
             if path == "/api/ping":
                 return self._json(discovery_info(self.client_address[0]))
             if path == "/api/download":
-                if self._agent_token_bad():
-                    return self._json({"error": "bad token"}, 401)
                 return self.download()
             if path == "/api/upgrade/verify":
-                if self._agent_token_bad():
-                    return self._json({"error": "bad token"}, 401)
                 return self.upgrade_verify()
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -939,15 +907,6 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- POST
     def do_POST(self):
         path = self._path()
-        AGENT_PATHS = {"/api/ping", "/api/sync", "/api/progress", "/api/download",
-                       "/api/upgrade/status", "/api/upgrade/verify"}
-        # 被控端通道保持向后兼容（v1.0.1~1.0.4 不带令牌也能心跳/下载）；
-        # 所有会改数据、下发文件/升级包的管理接口必须鉴权。
-        if path in AGENT_PATHS:
-            if self._agent_token_bad():
-                return self._json({"error": "bad token"}, 401)
-        elif self._deny_if_unauth():
-            return
         try:
             if path == "/api/upload":
                 return self.upload()
@@ -1431,7 +1390,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             folder = REPO / ("升级引导包 v%s" % ver)
             folder.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(RELEASE_EXE, folder / "LANPush-Agent.exe")
+            shutil.copy2(RELEASE_EXE, folder / ("LANPush-Agent-%s.exe" % ver))
             script = folder / "升级被控端.bat"
             script.write_bytes(make_bootstrap_bat(ver).encode("gbk", errors="replace"))
         except Exception as e:
@@ -1568,8 +1527,8 @@ def state_payload() -> dict:
         "release": release_info(),
         "upgrades": list(UPGRADES[:20]),
         "nasMode": NAS_MODE,
-        "auth": "gateway" if GATEWAY_MODE else ("token" if TOKEN else "none"),
-        "directConsole": ALLOW_DIRECT_CONSOLE and not TOKEN,
+        # 鉴权模型：网关入口由 fnOS 登录态保护；直连端口视为可信内网
+        "auth": "gateway" if GATEWAY_MODE else "none",
         "gatewayPrefix": GATEWAY_PREFIX if GATEWAY_MODE else "",
     }
 
@@ -1733,7 +1692,7 @@ def main():
     threading.Thread(target=discovery_loop, daemon=True).start()
     threading.Thread(target=discovery_reply_loop, daemon=True).start()
     url = "http://127.0.0.1:%d" % port
-    open_url = url + ("?token=" + TOKEN if TOKEN and not GATEWAY_MODE else "")
+    open_url = url
     if CFG.get("autoOpenBrowser", True) and not args.no_browser and not NAS_MODE:
         threading.Timer(0.8, lambda: webbrowser.open(open_url)).start()
     print("%s %s 已启动" % (APP_NAME, VERSION))

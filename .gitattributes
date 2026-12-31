@@ -6,6 +6,11 @@ fnos/lanpush/cmd/* text eol=lf
 fnos/lanpush/cmd/main text eol=lf
 *.sh text eol=lf
 
+# fnOS 应用包内的配置与清单同样部署到 Linux，统一 LF
+fnos/lanpush/manifest text eol=lf
+fnos/lanpush/app/ui/config text eol=lf
+fnos/lanpush/wizard/install text eol=lf
+
 # Windows 批处理保持仓库中原有的 CRLF，不做转换
 *.bat -text
 

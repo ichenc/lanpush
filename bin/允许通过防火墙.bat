@@ -13,8 +13,15 @@ netsh advfirewall firewall delete rule name="LANPush 主控端" >nul 2>&1
 netsh advfirewall firewall delete rule name="LANPush 被控端" >nul 2>&1
 netsh advfirewall firewall delete rule name="LANPush 发现端口" >nul 2>&1
 netsh advfirewall firewall delete rule name="LANPush 控制台端口" >nul 2>&1
-netsh advfirewall firewall add rule name="LANPush 主控端" dir=in action=allow program="%~dp0LANPush-Host.exe" enable=yes profile=private >nul 2>&1
-netsh advfirewall firewall add rule name="LANPush 被控端" dir=in action=allow program="%~dp0LANPush-Agent.exe" enable=yes profile=private >nul 2>&1
+rem 放行所有版本化的主控端 / 被控端程序
+for %%F in ("%~dp0LANPush-Host-*.exe") do (
+  netsh advfirewall firewall add rule name="LANPush 主控端" dir=in action=allow program="%%F" enable=yes profile=private >nul 2>&1
+)
+if exist "%~dp0LANPush-Host.exe" netsh advfirewall firewall add rule name="LANPush 主控端" dir=in action=allow program="%~dp0LANPush-Host.exe" enable=yes profile=private >nul 2>&1
+for %%F in ("%~dp0LANPush-Agent-*.exe") do (
+  netsh advfirewall firewall add rule name="LANPush 被控端" dir=in action=allow program="%%F" enable=yes profile=private >nul 2>&1
+)
+if exist "%~dp0LANPush-Agent.exe" netsh advfirewall firewall add rule name="LANPush 被控端" dir=in action=allow program="%~dp0LANPush-Agent.exe" enable=yes profile=private >nul 2>&1
 netsh advfirewall firewall add rule name="LANPush 发现端口" dir=in action=allow protocol=UDP localport=8098,8099 enable=yes profile=private >nul 2>&1
 netsh advfirewall firewall add rule name="LANPush 控制台端口" dir=in action=allow protocol=TCP localport=8080-8091 enable=yes profile=private >nul 2>&1
 echo.

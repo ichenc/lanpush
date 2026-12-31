@@ -24,7 +24,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 APP_NAME = "LANPush 被控端"
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -36,7 +36,6 @@ MAX_RETRY = 5
 STATUS = {"base": "", "last_ok": 0.0, "device": "", "running": True}
 FORCE_DISCOVER = False  # 托盘「重新寻找主控端」触发立即重新发现
 MANUAL_SERVER = ""      # 托盘「设置主控地址」即时生效的主控 URL
-AUTH_TOKEN = ""         # 主控开启鉴权时，由发现应答或手动地址带来的访问令牌
 # 远程升级状态（F19）：后台线程执行下载/替换，心跳线程照常上报进度
 UPDATE_LOCK = threading.Lock()
 UPDATE_STATE = {}
@@ -71,6 +70,33 @@ def autostart_enabled() -> bool:
 def autostart_command() -> str:
     exe = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else Path(sys.argv[0]).resolve()
     return '"%s"' % exe
+
+
+def repair_autostart_path() -> bool:
+    """自愈：exe 文件名带版本号后，升级换名会让注册表里的自启路径指向旧文件。
+
+    每次启动时检查：若已开启自启、但注册表记录的路径不是当前 exe，
+    就把它改成当前 exe 路径，避免升级后开机自启失效。
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+    try:
+        import winreg
+
+        cur = autostart_command()
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY, 0, winreg.KEY_READ) as k:
+            val, _ = winreg.QueryValueEx(k, AUTOSTART_NAME)
+        if str(val or "").strip() == cur:
+            return False
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, AUTOSTART_NAME, 0, winreg.REG_SZ, cur)
+        log("开机自启路径已更新为：%s" % cur)
+        return True
+    except FileNotFoundError:
+        return False
+    except Exception as e:
+        log("开机自启路径检查失败：%s" % e)
+        return False
 
 
 def set_autostart(enable: bool) -> bool:
@@ -264,7 +290,7 @@ def load_config() -> dict:
         cfg["name"] = osname or "PC"
     if not cfg.get("saveDir"):
         cfg["saveDir"] = default_save_dir()
-    set_auth_token(cfg.get("token") or "")
+    cfg.pop("token", None)  # v1.2.0 起不再使用访问令牌，清理历史配置
     save_config(cfg)
     return cfg
 
@@ -337,30 +363,9 @@ def ensure_firewall():
 
 
 # ---------------------------------------------------------------- HTTP
-def set_auth_token(token: str):
-    """记住主控下发的令牌，所有后续请求都带上（含升级替换助手）"""
-    global AUTH_TOKEN
-    AUTH_TOKEN = str(token or "").strip()[:120]
-
-
-def auth_headers(extra: dict = None) -> dict:
-    h = dict(extra or {})
-    if AUTH_TOKEN:
-        h["X-LANPush-Token"] = AUTH_TOKEN
-    return h
-
-
-def auth_url(url: str) -> str:
-    """GET 下载/校验请求附上 token（兼容 PowerShell 助手与浏览器式鉴权）"""
-    if not AUTH_TOKEN or not url:
-        return url
-    sep = "&" if "?" in url else "?"
-    return url + sep + "token=" + urllib.parse.quote(AUTH_TOKEN, safe="")
-
-
 def post_json(url: str, obj: dict, timeout: float = 15.0) -> dict:
     data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=auth_headers({"Content-Type": "application/json"}))
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read()
     NET_STATS["up"] += len(data) + len(raw)
@@ -547,7 +552,6 @@ def discover(timeout: float = 8.0, hint_port: int = 0):
         server = _parse_server(info, addr)
         if server:
             found = server
-            set_auth_token(info.get("token"))
             log("找到主控端：%s（%s）" % (found, info.get("name", "")))
             break
 
@@ -563,7 +567,6 @@ def discover(timeout: float = 8.0, hint_port: int = 0):
     ports = [hint_port, 8080] if hint_port and hint_port != 8080 else [8080]
     r = _scan_subnet(ports, time.time() + max(2.5, timeout - (time.time() - start)))
     if r:
-        set_auth_token(r.get("token"))
         log("通过 HTTP 扫描找到主控端：%s（%s）" % (r["server"], r["name"]))
         return r["server"]
     log("没有找到主控端（UDP 广播 + 主动询问 + 子网扫描均已尝试）")
@@ -698,14 +701,14 @@ def fetch_file(base, task, f, dest: Path, rep: Reporter, cancel_flag):
     rep.touch(rel, done=start, size=size, st="running")
     rep.flush(force=True)
 
-    url = auth_url("%s/api/download?task=%s&i=%d" % (base.rstrip("/"), urllib.parse.quote(task["id"]), f["i"]))
+    url = "%s/api/download?task=%s&i=%d" % (base.rstrip("/"), urllib.parse.quote(task["id"]), f["i"])
     attempt = 0
     while True:
         if cancel_flag():
             raise InterruptedError("任务已取消")
         try:
             headers = {"Range": "bytes=%d-" % start} if start > 0 else {}
-            req = urllib.request.Request(url, headers=auth_headers(headers))
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=60) as resp:
                 mode = "ab"
                 if start > 0 and resp.status == 200:
@@ -879,7 +882,7 @@ def download_release(base, u):
         if not url.startswith("/"):
             url = "/" + url
         url = base.rstrip("/") + url
-    url = auth_url(url)
+    url = url
     log("开始下载新版被控端：v%s（%s）" % (u.get("version", "?"), human(total)))
     attempt = 0
     while True:
@@ -890,7 +893,7 @@ def download_release(base, u):
             break
         try:
             headers = {"Range": "bytes=%d-" % start} if start > 0 else {}
-            req = urllib.request.Request(url, headers=auth_headers(headers))
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=90) as resp:
                 mode = "ab"
                 if start > 0 and resp.status == 200:
@@ -947,20 +950,18 @@ def download_release(base, u):
     return target
 
 
-def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path, auth_token: str = "") -> Path:
+def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path) -> Path:
     """生成独立的 PowerShell 替换助手：等旧进程退出 → 备份 → 覆盖 → 重启 → 失败回滚"""
     folder = DATA / ".update"
     folder.mkdir(parents=True, exist_ok=True)
     helper = folder / "replace.ps1"
-    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token,[string]$AuthToken)
+    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
 $ErrorActionPreference = 'Stop'
 $Base = $Base.TrimEnd('/')
-$Headers = @{}
-if ($AuthToken) { $Headers['X-LANPush-Token'] = $AuthToken }
 function Report($status, $msg, $ver) {
   try {
     $body = @{ aid=$Aid; id=$Uid; status=$status; msg=$msg; ver=$ver } | ConvertTo-Json -Compress
-    Invoke-RestMethod -Uri ($Base + '/api/upgrade/status') -Method Post -ContentType 'application/json' -Headers $Headers -Body $body -TimeoutSec 5 | Out-Null
+    Invoke-RestMethod -Uri ($Base + '/api/upgrade/status') -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 5 | Out-Null
   } catch {}
 }
 function Rollback($reason) {
@@ -987,7 +988,7 @@ for ($i=0; $i -lt 60; $i++) {
     $v = [uri]::EscapeDataString($Aid)
     $t = [uri]::EscapeDataString($TargetVer)
     $k = [uri]::EscapeDataString($Token)
-    $r = Invoke-RestMethod -Uri ($Base + '/api/upgrade/verify?aid=' + $v + '&ver=' + $t + '&token=' + $k) -Method Get -Headers $Headers -TimeoutSec 3
+    $r = Invoke-RestMethod -Uri ($Base + '/api/upgrade/verify?aid=' + $v + '&ver=' + $t + '&token=' + $k) -Method Get -TimeoutSec 3
     if ($r.ok) { $ok = $true; break }
   } catch {}
 }
@@ -1018,7 +1019,7 @@ def apply_update(base, aid, u):
             return
         exe = Path(sys.executable).resolve()
         bak = exe.with_name(exe.name + ".bak")
-        helper = write_replace_helper(base, aid, uid, ver, exe, new, bak, AUTH_TOKEN)
+        helper = write_replace_helper(base, aid, uid, ver, exe, new, bak)
         with UPDATE_LOCK:
             UPDATE_STATE["status"] = "restarting"
             UPDATE_STATE["pct"] = 100
@@ -1034,7 +1035,7 @@ def apply_update(base, aid, u):
             proc = subprocess.Popen(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
                  str(os.getpid()), str(exe), str(new), str(bak), base, aid, uid, ver,
-                 str(u.get("token") or uid), AUTH_TOKEN],
+                 str(u.get("token") or uid)],
                 creationflags=flags, close_fds=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -1064,22 +1065,17 @@ def main():
             cfg["server"] = args[i + 1]
         elif a == "--dir" and i + 1 < len(args):
             cfg["saveDir"] = args[i + 1]
-        elif a == "--token" and i + 1 < len(args):
-            set_auth_token(args[i + 1])
     if cfg.get("server"):
         u = urllib.parse.urlparse(cfg["server"])
-        q = urllib.parse.parse_qs(u.query)
-        if q.get("token") and not cfg.get("token"):
-            set_auth_token(q["token"][0])
         if u.query:
             cfg["server"] = "%s://%s" % (u.scheme or "http", u.netloc)
-    cfg["token"] = AUTH_TOKEN
     save_config(cfg)
 
     aid = cfg["id"]
     STATUS["device"] = cfg["name"]
     log("%s %s 启动，机器名 %s" % (APP_NAME, VERSION, cfg["name"]))
     log("接收目录：%s" % cfg["saveDir"])
+    repair_autostart_path()
 
     base = cfg.get("server") or ""
     fail_streak = 0
@@ -1091,7 +1087,6 @@ def main():
             fail_streak = 0
             FORCE_DISCOVER = False
             cfg["server"] = base
-            cfg["token"] = AUTH_TOKEN
             save_config(cfg)
             log("使用手动设置的主控地址：%s" % base)
         elif FORCE_DISCOVER:
@@ -1103,7 +1098,6 @@ def main():
             if found:
                 base = found
                 cfg["server"] = base
-                cfg["token"] = AUTH_TOKEN
                 save_config(cfg)
                 fail_streak = 0
             elif not base:
@@ -1141,9 +1135,6 @@ def main():
             if server_url and server_url != base:
                 base = server_url
                 cfg["server"] = base
-                save_config(cfg)
-            if cfg.get("token") != AUTH_TOKEN:
-                cfg["token"] = AUTH_TOKEN
                 save_config(cfg)
             fail_streak = 0
             STATUS["base"] = base
@@ -1252,10 +1243,6 @@ def _tray_main():
         if val and not val.lower().startswith(("http://", "https://")):
             val = "http://" + val
         u = urllib.parse.urlparse(val)
-        if u.query:
-            q = urllib.parse.parse_qs(u.query)
-            if q.get("token"):
-                set_auth_token(q["token"][0])
         hostpart = u.netloc or u.path.strip("/")
         if not hostpart:
             return

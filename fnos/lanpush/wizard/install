@@ -1,19 +1,10 @@
 [
   {
-    "stepTitle": "LANPush 局域网分发",
+    "stepTitle": "LANPush",
     "items": [
       {
         "type": "tips",
-        "helpText": "安装后可在「飞牛文件管理 → lanpush/repo」放入待分发文件，控制台通过应用中心入口打开。Windows 被控端会自动发现NAS主控地址。"
-      },
-      {
-        "type": "text",
-        "field": "wizard_token",
-        "label": "管理访问令牌（可选）",
-        "initValue": "",
-        "rules": [
-          { "max": 64, "message": "令牌不超过 64 位" }
-        ]
+        "helpText": "安装后可在「飞牛文件管理 → lanpush/repo」放入待分发文件，控制台通过应用中心入口打开（受 NAS 登录态保护）。Windows 被控端会自动发现 NAS 主控地址。"
       }
     ]
   }
