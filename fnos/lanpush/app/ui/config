@@ -1,0 +1,23 @@
+{
+  ".url": {
+    "lanpush.main": {
+      "title": "LANPush 局域网分发",
+      "icon": "images/icon_{0}.png",
+      "type": "url",
+      "protocol": "http",
+      "host": "",
+      "path": "/",
+      "port": "8080"
+    },
+    "lanpush.gateway": {
+      "title": "LANPush 局域网分发（应用中心）",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/lanpush",
+      "gatewaySocket": "app.sock",
+      "url": "/app/lanpush",
+      "allUsers": true
+    }
+  }
+}

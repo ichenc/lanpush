@@ -1,0 +1,10 @@
+#!/bin/bash
+# 升级前：备份配置、历史、升级批次与已发布包信息
+set -e
+mkdir -p "${TRIM_PKGVAR}" "${TRIM_PKGTMP}"
+BACKUP="${TRIM_PKGTMP}/lanpush-upgrade-backup"
+mkdir -p "$BACKUP"
+for f in host_config.json history.json upgrades.json release.json LANPush-Agent.exe; do
+  [ -f "${TRIM_PKGVAR}/$f" ] && cp -a "${TRIM_PKGVAR}/$f" "$BACKUP/" 2>/dev/null || true
+done
+exit 0

@@ -1,0 +1,4 @@
+#!/bin/bash
+# 卸载前：停止服务并清理 Socket；保留 TRIM_PKGVAR 中的历史与配置
+"${TRIM_APPDEST}/cmd/main" stop 2>/dev/null || true
+exit 0

@@ -5,12 +5,17 @@ LANPush 主控端
 - 管理被控端在线状态、文件仓库、分发任务
 - 通过 HTTP Range 支持断点续传，UDP 广播供被控端自动发现
 """
+import atexit
+import argparse
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
+import socketserver
 import subprocess
 import sys
 import threading
@@ -23,16 +28,40 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.0.3"
+VERSION = "1.1.0"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
 CHUNK = 1024 * 1024
 AGENT_ONLINE_SECONDS = 15
 LOW_DISK_BYTES = 10 * 1024 * 1024 * 1024  # 被控端可用空间告警阈值
+MAX_UPLOAD_BYTES = int(os.environ.get("LANPUSH_MAX_UPLOAD") or str(2 * 1024 * 1024 * 1024))
+MAX_TASK_FILES = 20000
+
+# 命令行参数需在模块初始化前解析，确保 --data / --repo / --port 对全局路径生效
+_PARSER = argparse.ArgumentParser(description="LANPush 主控端")
+_PARSER.add_argument("--port", type=int, default=0, help="TCP 监听端口")
+_PARSER.add_argument("--data", default="", help="运行数据目录")
+_PARSER.add_argument("--repo", default="", help="待分发文件仓库")
+_PARSER.add_argument("--socket", default="", help="统一网关 Unix Socket 路径")
+_PARSER.add_argument("--gateway", action="store_true", help="从飞牛统一网关提供控制台")
+_PARSER.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+BOOT_ARGS = _PARSER.parse_args()
 
 # 实际监听端口（可能被顺延），广播和接口一律用它
-ACTIVE_PORT = 8080
+ACTIVE_PORT = int(BOOT_ARGS.port or os.environ.get("LANPUSH_PORT") or os.environ.get("TRIM_SERVICE_PORT") or 8080)
+# fnOS 统一网关前缀（同时保留独立 TCP 端口供被控端发现与下载）
+GATEWAY_PREFIX = os.environ.get("LANPUSH_GATEWAY_PREFIX") or "/app/lanpush"
+GATEWAY_MODE = bool(BOOT_ARGS.gateway or BOOT_ARGS.socket or os.environ.get("LANPUSH_GATEWAY") == "1")
+NAS_MODE = bool(os.environ.get("TRIM_APPNAME") or os.environ.get("LANPUSH_NAS_MODE"))
+# 管理接口访问令牌：fnOS 网关模式由 NAS 登录态保护；独立端口模式由令牌保护
+TOKEN = str(os.environ.get("LANPUSH_TOKEN") or os.environ.get("TRIM_API_TOKEN") or "").strip()
+# 直连控制台（不走统一网关）：显式允许，或 fnOS 场景未配置令牌时保持旧版可用性
+ALLOW_DIRECT_CONSOLE = bool(
+    os.environ.get("LANPUSH_ALLOW_DIRECT")
+    or (NAS_MODE and not TOKEN)
+)
+REQUIRE_MGMT_AUTH = bool(TOKEN or (GATEWAY_MODE and not ALLOW_DIRECT_CONSOLE))
 
 
 # ---------------------------------------------------------------- 基础工具
@@ -43,8 +72,48 @@ def base_dir() -> Path:
 
 
 BASE = base_dir()
-DATA = BASE / "data"
-DATA.mkdir(exist_ok=True)
+
+
+def _ensure_dir(p: Path) -> Path:
+    """确保目录可写；不可写时回退到临时目录，避免启动即崩（fnOS 权限/目录未建场景）"""
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        probe = p / ".w"
+        probe.write_text("1", encoding="utf-8")
+        probe.unlink()
+        return p
+    except Exception as e:
+        import tempfile
+
+        fb = Path(tempfile.gettempdir()) / "lanpush" / p.name
+        try:
+            fb.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            fb = BASE / "data"
+            fb.mkdir(parents=True, exist_ok=True)
+        print("目录不可写（%s：%s），已回退到 %s" % (p, e, fb), file=sys.stderr)
+        return fb
+
+
+DATA = _ensure_dir(Path(
+    BOOT_ARGS.data
+    or os.environ.get("LANPUSH_DATA")
+    or os.environ.get("TRIM_PKGVAR")
+    or (BASE / "data")
+).expanduser())
+
+
+def _default_repo() -> Path:
+    env = BOOT_ARGS.repo or os.environ.get("LANPUSH_REPO")
+    if env:
+        return Path(env).expanduser()
+    shares = os.environ.get("TRIM_DATA_SHARE_PATHS") or ""
+    first = next((s for s in shares.split(":") if s.strip()), "")
+    if first:
+        return Path(first).expanduser()
+    return BASE / "待分发"
+
+
 CONFIG_PATH = DATA / "host_config.json"
 HISTORY_PATH = DATA / "history.json"   # 传输历史：按电脑分组展示，长期保留
 HISTORY_LIMIT = 800                    # 最多保留的记录条数
@@ -53,8 +122,8 @@ RELEASE_EXE = DATA / "LANPush-Agent.exe"  # 新版被控端安装包
 UPGRADE_PATH = DATA / "upgrades.json"  # 远程升级任务记录，长期保留
 
 DEFAULT_CONFIG = {
-    "port": 8080,
-    "repo": str(BASE / "待分发"),
+    "port": ACTIVE_PORT,
+    "repo": str(_default_repo()),
     "autoOpenBrowser": True,
 }
 
@@ -72,9 +141,11 @@ def save_json(path: Path, obj):
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
-    except Exception:
-        pass
+    except Exception as e:
+        print("写入 %s 失败：%s" % (path, e), file=sys.stderr)
 
 
 def msgbox(text: str, title: str = APP_NAME):
@@ -141,14 +212,20 @@ def local_broadcasts():
     return sorted(out)
 
 
-def discovery_info() -> dict:
-    return {
+def discovery_info(peer_ip: str = "") -> dict:
+    """发现应答；url 一律使用到对端的源 IP，避免多网卡/虚拟网卡给错地址"""
+    ip = ip_to(peer_ip) if peer_ip else lan_ip()
+    info = {
         "service": "lanpush",
         "name": socket.gethostname(),
-        "url": "http://%s:%d" % (lan_ip(), ACTIVE_PORT),
+        "url": "http://%s:%d" % (ip, ACTIVE_PORT),
         "port": ACTIVE_PORT,
         "ver": VERSION,
+        "auth": bool(REQUIRE_MGMT_AUTH),
     }
+    if TOKEN:
+        info["token"] = TOKEN
+    return info
 
 
 def discovery_payload():
@@ -163,11 +240,12 @@ def discovery_loop():
     except Exception:
         pass
     while True:
-        payload = discovery_payload()
-        targets = [(b, DISCOVERY_PORT) for b in local_broadcasts()]
-        for tgt in targets:
+        for b in local_broadcasts():
+            # 每个广播地址使用「到该网段的源 IP」，多网卡时不会给错地址
+            probe = "8.8.8.8" if b == "255.255.255.255" else (b.rsplit(".", 1)[0] + ".1")
+            payload = json.dumps(discovery_info(probe)).encode("utf-8")
             try:
-                sock.sendto(payload, tgt)
+                sock.sendto(payload, (b, DISCOVERY_PORT))
             except Exception:
                 pass
         time.sleep(3)
@@ -198,15 +276,7 @@ def discovery_reply_loop():
             continue
         # 关键：用「到该被控端的源 IP」回复，避免多网卡时给错地址
         src = ip_to(addr[0])
-        reply = json.dumps(
-            {
-                "service": "lanpush",
-                "name": socket.gethostname(),
-                "url": "http://%s:%d" % (src, ACTIVE_PORT),
-                "port": ACTIVE_PORT,
-                "ver": VERSION,
-            }
-        ).encode("utf-8")
+        reply = json.dumps(discovery_info(addr[0])).encode("utf-8")
         try:
             sock.sendto(reply, addr)
         except Exception:
@@ -219,6 +289,23 @@ def safe_name(name: str) -> str:
     if name in ("", ".", ".."):
         name = "unnamed"
     return name[:180]
+
+
+def safe_rel(name: str) -> str:
+    """仓库内相对路径：保留子目录结构，剔除越界与非法字符；非法返回空串"""
+    raw = (name or "").replace("\\", "/").strip()
+    parts = []
+    for seg in raw.split("/"):
+        seg = seg.strip()
+        if not seg or seg == ".":
+            continue
+        if seg == "..":
+            return ""
+        seg = re.sub(r'[<>:"|?*\x00-\x1f]', "_", seg)
+        if seg in ("", ".", ".."):
+            return ""
+        parts.append(seg[:180])
+    return "/".join(parts)[:400]
 
 
 def human(n) -> str:
@@ -235,13 +322,22 @@ def human(n) -> str:
 
 # ---------------------------------------------------------------- 状态
 CFG = dict(DEFAULT_CONFIG)
-CFG.update(load_json(CONFIG_PATH, {}))
-# 文件仓库固定在程序所在目录（exe 旁）的"待分发"。
-# 旧版本把绝对路径缓存进配置，程序移动/重新解压后会指向旧的"待分发"，
-# 导致文件放到了新位置却读不到。这里始终以当前 exe 目录为准并写回纠正。
-CFG["repo"] = str(BASE / "待分发")
-REPO = Path(CFG["repo"])
-REPO.mkdir(parents=True, exist_ok=True)
+_saved = load_json(CONFIG_PATH, {})
+if isinstance(_saved, dict):
+    CFG.update(_saved)
+# 环境变量优先级最高；否则沿用配置文件，最后回退到 exe 旁的"待分发"。
+# 不再无条件把 repo 覆盖成 BASE/待分发：fnOS 共享目录与自定义仓库必须生效。
+if os.environ.get("LANPUSH_REPO") or os.environ.get("TRIM_DATA_SHARE_PATHS"):
+    CFG["repo"] = str(_default_repo())
+elif not CFG.get("repo"):
+    CFG["repo"] = str(BASE / "待分发")
+if os.environ.get("LANPUSH_PORT") or os.environ.get("TRIM_SERVICE_PORT"):
+    CFG["port"] = ACTIVE_PORT
+try:
+    CFG["port"] = int(CFG.get("port") or 8080)
+except Exception:
+    CFG["port"] = 8080
+REPO = _ensure_dir(Path(CFG["repo"]).expanduser())
 save_json(CONFIG_PATH, CFG)
 
 LOCK = threading.RLock()
@@ -250,6 +346,7 @@ TASKS = {}        # tid -> task —— 仅本次运行有效，不落盘（重�
 TASK_ORDER = []
 HISTORY = []      # 传输历史记录，落盘到 history.json，长期保留
 HISTORY_INDEX = {}  # (tid, aid, file) -> 记录，避免心跳重复上报产生重复条目
+_HISTORY_DIRTY = False
 RELEASE = load_json(RELEASE_PATH, None)  # dict or None：{version, size, sha256, uploadedAt, notes}
 UPGRADES = load_json(UPGRADE_PATH, [])   # 远程升级任务记录（最新在前）
 UPGRADE_PENDING = {}  # aid -> 待下发升级指令，心跳时随 /api/sync 返回
@@ -294,13 +391,28 @@ def trim_history():
 
 
 def save_history():
+    global _HISTORY_DIRTY
     with LOCK:
         items = list(HISTORY[-HISTORY_LIMIT:])
+        _HISTORY_DIRTY = False
     save_json(HISTORY_PATH, items)
+
+
+def history_flush_loop():
+    """合并高频进度上报的落盘，避免大文件夹分发时每个文件都全量重写 history.json"""
+    global _HISTORY_DIRTY
+    while True:
+        time.sleep(2)
+        if _HISTORY_DIRTY:
+            try:
+                save_history()
+            except Exception as e:
+                print("历史落盘失败：%s" % e, file=sys.stderr)
 
 
 def record_history(tid, aid, name, file, status, size):
     """被控端每报出一个文件的最终状态时记一条；同一文件状态没变化则不重复写。"""
+    global _HISTORY_DIRTY
     key = (str(tid), str(aid), str(file))
     ts = time.time()
     with LOCK:
@@ -321,7 +433,7 @@ def record_history(tid, aid, name, file, status, size):
             HISTORY.append(r)
             HISTORY_INDEX[key] = r
             trim_history()
-    save_history()
+        _HISTORY_DIRTY = True
     return True
 
 
@@ -346,6 +458,26 @@ def clear_history_records():
 _DIR_CACHE = {}   # name -> (computed_at, size, count)
 
 
+def rel_to_repo(full: Path) -> str:
+    """计算文件相对仓库根的路径；仓库路径含 8.3 短名或软链时也不会失败"""
+    try:
+        rel = os.path.relpath(os.path.realpath(str(full)), os.path.realpath(str(REPO)))
+    except Exception:
+        return ""
+    rel = rel.replace("\\", "/")
+    return "" if rel.startswith("..") else rel
+
+
+def within_repo(path: Path) -> bool:
+    """判断路径是否真的位于仓库内（防止 ../ 越界）"""
+    try:
+        target = os.path.realpath(str(path))
+        root = os.path.realpath(str(REPO))
+        return target == root or target.startswith(root + os.sep)
+    except Exception:
+        return False
+
+
 def walk_files(root: Path):
     """递归列出目录下的文件（跳过传输临时目录），返回 [(相对路径, 完整路径, 大小, mtime)]"""
     out = []
@@ -359,9 +491,8 @@ def walk_files(root: Path):
                 st = full.stat()
             except Exception:
                 continue
-            try:
-                rel = full.relative_to(REPO).as_posix()
-            except Exception:
+            rel = rel_to_repo(full)
+            if not rel:
                 continue
             out.append((rel, full, st.st_size, int(st.st_mtime)))
     return out
@@ -515,7 +646,7 @@ def mark_upgrade_unsupported(aid: str, uid: str, ver: str):
                 r["msg"] = "被控端 v%s 早于 v%s，不支持远程升级，请用「升级引导包」人工替换一次" % (
                     ver or "未知", MIN_UPGRADABLE_VER)
             # 整批都判定完则收尾
-            if all(x.get("status") in ("done", "rolled_back", "failed", "unsupported")
+            if all(x.get("status") in TERMINAL_UPGRADE
                    for x in u.get("rows", [])):
                 u["status"] = "done"
                 u["finished"] = time.time()
@@ -524,12 +655,15 @@ def mark_upgrade_unsupported(aid: str, uid: str, ver: str):
 
 
 def task_recalc(t: dict):
-    """根据各被控端回报刷新整体进度与状态"""
+    """根据各被控端回报刷新整体进度与状态；已取消的任务永不被进度回报复活"""
+    if t.get("cancel"):
+        t["status"] = "cancelled"
+        return
     files_total = sum(f.get("size", 0) for f in t.get("files", []))
     done_cnt = 0
     err_cnt = 0
     for aid, st in t.get("agents", {}).items():
-        if st.get("status") == "done":
+        if st.get("status") in ("done", "skipped"):
             done_cnt += 1
             st["done"] = files_total
         elif st.get("status") == "error":
@@ -540,8 +674,6 @@ def task_recalc(t: dict):
         t["status"] = "done"
     elif n and (done_cnt + err_cnt) == n:
         t["status"] = "partial" if done_cnt else "failed"
-    elif t.get("cancel"):
-        t["status"] = "cancelled"
     else:
         t["status"] = "running"
 
@@ -584,40 +716,48 @@ def save_upgrades():
     save_json(UPGRADE_PATH, UPGRADES[-20:])
 
 
+TERMINAL_UPGRADE = ("done", "rolled_back", "failed", "unsupported")
+
+
 def load_upgrades():
-    """启动时恢复未完成的升级指令，保证主控重启后离线设备上线仍能补发"""
+    """启动时恢复所有未完成批次，保证主控重启后离线设备上线仍能补发（含 token）"""
     global UPGRADES, UPGRADE_PENDING
     data = load_json(UPGRADE_PATH, [])
     UPGRADES = data if isinstance(data, list) else []
     UPGRADE_PENDING.clear()
     rel = release_info()
+    if not rel:
+        return
+    # 从旧到新遍历，后出现的批次覆盖先前的待下发指令
     for u in reversed(UPGRADES):
-        if u.get("status") != "running" or not rel:
+        if u.get("status") == "done":
             continue
         for r in u.get("rows", []):
-            if r.get("status") in ("done", "rolled_back", "failed", "unsupported"):
+            if r.get("status") in TERMINAL_UPGRADE:
                 continue
             aid = str(r.get("aid") or "")
             if aid:
                 UPGRADE_PENDING[aid] = {
                     "id": u.get("id", ""), "version": u.get("version", ""),
                     "size": rel.get("size", 0), "sha256": rel.get("sha256", ""),
+                    "token": u.get("token") or u.get("id", ""),
                 }
-        break  # 只恢复最近一次进行中的升级批次
 
 
 def apply_upgrade_progress(aid: str, d: dict):
-    """被控端或替换助手回报升级状态"""
+    """被控端或替换助手回报升级状态；严格匹配批次 id，终态不可被旧回报降级"""
     if not aid:
         return
     uid = str(d.get("id") or "")
     status = str(d.get("status") or "")
-    if status not in ("pending", "downloading", "restarting", "done", "rolled_back", "failed", "unsupported"):
+    if status not in ("pending", "downloading", "restarting") + TERMINAL_UPGRADE:
         return
     with LOCK:
         target = None
         for u in reversed(UPGRADES):
             if uid and u.get("id") != uid:
+                continue
+            if not uid and u.get("status") == "done":
                 continue
             for r in u.get("rows", []):
                 if r.get("aid") == aid:
@@ -628,6 +768,10 @@ def apply_upgrade_progress(aid: str, d: dict):
         if not target:
             return
         u, r = target
+        if r.get("status") in TERMINAL_UPGRADE and status not in TERMINAL_UPGRADE:
+            return
+        if status in TERMINAL_UPGRADE and r.get("status") in ("done",) and status != "done":
+            return
         r["status"] = status
         if d.get("pct") is not None:
             r["pct"] = max(0, min(100, int(d.get("pct") or 0)))
@@ -646,9 +790,9 @@ def apply_upgrade_progress(aid: str, d: dict):
             if ver_lt(newver, prev):
                 newver = prev
             AGENTS.setdefault(aid, {})["ver"] = newver
-        if status in ("done", "rolled_back", "failed", "unsupported"):
+        if status in TERMINAL_UPGRADE:
             UPGRADE_PENDING.pop(aid, None)
-            if all(x.get("status") in ("done", "rolled_back", "failed", "unsupported")
+            if all(x.get("status") in TERMINAL_UPGRADE
                    for x in u.get("rows", [])):
                 u["status"] = "done"
                 u["finished"] = time.time()
@@ -683,6 +827,17 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, code=200):
         self._send(code, json.dumps(obj, ensure_ascii=False))
 
+    # 统一网关会把 /app/lanpush/... 原样转发到 Unix Socket，这里裁掉前缀
+    def _path(self) -> str:
+        p = urllib.parse.urlsplit(self.path).path
+        if GATEWAY_PREFIX and (p == GATEWAY_PREFIX or p.startswith(GATEWAY_PREFIX + "/")):
+            p = p[len(GATEWAY_PREFIX):] or "/"
+        return p
+
+    def _query(self):
+        q = urllib.parse.urlsplit(self.path).query
+        return {k: v[0] for k, v in urllib.parse.parse_qs(q).items()}
+
     def _body(self, limit=8 * 1024 * 1024) -> dict:
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -690,23 +845,63 @@ class Handler(BaseHTTPRequestHandler):
             n = 0
         if n <= 0:
             return {}
-        n = min(n, limit)
+        if n > limit:
+            # 必须把多余字节丢弃并关闭连接，否则 HTTP/1.1 keep-alive 会串包
+            self.close_connection = True
+            self.rfile.read(min(n, limit + 1024 * 1024))
+            return {}
         raw = self.rfile.read(n)
         try:
-            return json.loads(raw.decode("utf-8"))
+            obj = json.loads(raw.decode("utf-8"))
+            return obj if isinstance(obj, dict) else {}
         except Exception:
             return {}
 
-    def _query(self):
-        q = urllib.parse.urlsplit(self.path).query
-        return {k: v[0] for k, v in urllib.parse.parse_qs(q).items()}
+    def _has_valid_token(self) -> bool:
+        if not TOKEN:
+            return False
+        supplied = (
+            self.headers.get("X-LANPush-Token")
+            or self._query().get("token")
+            or ""
+        )
+        if not supplied:
+            cookie = self.headers.get("Cookie") or ""
+            m = re.search(r"(?:^|;\s*)lp_token=([^;]+)", cookie)
+            supplied = urllib.parse.unquote(m.group(1)) if m else ""
+        return bool(supplied) and hmac.compare_digest(str(supplied), TOKEN)
+
+    def _agent_token_bad(self) -> bool:
+        """被控端通道：不强制令牌（兼容旧版），但送错令牌必须拒绝。"""
+        if not TOKEN:
+            return False
+        supplied = self.headers.get("X-LANPush-Token") or self._query().get("token") or ""
+        return bool(supplied) and not hmac.compare_digest(str(supplied), TOKEN)
+
+    def _gateway_user(self) -> bool:
+        return GATEWAY_MODE and bool(self.headers.get("X-Trim-Userid"))
+
+    def _mgmt_ok(self) -> bool:
+        if not REQUIRE_MGMT_AUTH:
+            return True
+        return self._gateway_user() or self._has_valid_token()
+
+    def _deny_if_unauth(self) -> bool:
+        if self._mgmt_ok():
+            return False
+        self._json({
+            "error": "需要访问令牌，或请从飞牛应用中心打开控制台",
+            "authRequired": True,
+            "gateway": GATEWAY_MODE,
+        }, 401)
+        return True
 
     # ---------- GET
     def do_HEAD(self):
         self.do_GET()
 
     def do_GET(self):
-        path = urllib.parse.urlsplit(self.path).path
+        path = self._path()
         try:
             if path in ("/", "/index.html"):
                 return self._send(200, html_page(), "text/html; charset=utf-8")
@@ -722,12 +917,18 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     return self._send(200, b"", "image/x-icon")
             if path == "/api/state":
+                if self._deny_if_unauth():
+                    return
                 return self._json(state_payload())
             if path == "/api/ping":
-                return self._json(discovery_info())
+                return self._json(discovery_info(self.client_address[0]))
             if path == "/api/download":
+                if self._agent_token_bad():
+                    return self._json({"error": "bad token"}, 401)
                 return self.download()
             if path == "/api/upgrade/verify":
+                if self._agent_token_bad():
+                    return self._json({"error": "bad token"}, 401)
                 return self.upgrade_verify()
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -737,7 +938,16 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- POST
     def do_POST(self):
-        path = urllib.parse.urlsplit(self.path).path
+        path = self._path()
+        AGENT_PATHS = {"/api/ping", "/api/sync", "/api/progress", "/api/download",
+                       "/api/upgrade/status", "/api/upgrade/verify"}
+        # 被控端通道保持向后兼容（v1.0.1~1.0.4 不带令牌也能心跳/下载）；
+        # 所有会改数据、下发文件/升级包的管理接口必须鉴权。
+        if path in AGENT_PATHS:
+            if self._agent_token_bad():
+                return self._json({"error": "bad token"}, 401)
+        elif self._deny_if_unauth():
+            return
         try:
             if path == "/api/upload":
                 return self.upload()
@@ -760,7 +970,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/clear_history":
                 n = clear_history_records()
                 return self._json({"ok": True, "removed": n})
+            if path == "/api/forget":
+                return self.forget_agent()
             if path == "/api/open_repo":
+                if NAS_MODE or sys.platform != "win32":
+                    return self._json({"error": "请通过飞牛文件管理或 SMB 打开待分发目录", "repo": str(REPO)}, 400)
                 try:
                     subprocess.Popen(["explorer", str(REPO)])
                 except Exception:
@@ -773,6 +987,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/cancel":
                 return self.cancel()
             if path == "/api/shutdown":
+                if NAS_MODE:
+                    return self._json({"error": "fnOS 应用请通过应用中心停止服务"}, 400)
                 self._json({"ok": True})
                 threading.Timer(0.4, lambda: os._exit(0)).start()
                 return
@@ -810,6 +1026,8 @@ class Handler(BaseHTTPRequestHandler):
                     "ver": new_ver,
                     "cap": str(d.get("cap") or "")[:16],
                     "upgToken": str(d.get("upgToken") or "")[:80],
+                    "autoStart": bool(d.get("autoStart")),
+                    "mem": d.get("mem") or 0,
                 }
             )
             AGENTS[aid] = a
@@ -820,19 +1038,29 @@ class Handler(BaseHTTPRequestHandler):
                 mark_upgrade_unsupported(aid, u.get("id", ""), str(a.get("ver") or ""))
                 u = None
             update = None
-            if u and u.get("version") and u.get("version") != a.get("ver") and release_info():
+            already_done = False
+            if u and u.get("id"):
+                for batch in UPGRADES:
+                    if batch.get("id") == u.get("id"):
+                        already_done = any(
+                            r.get("aid") == aid and r.get("status") in TERMINAL_UPGRADE
+                            for r in batch.get("rows", [])
+                        )
+                        break
+            if (u and not already_done and u.get("version")
+                    and u.get("version") != a.get("ver") and release_info()):
                 update = {
                     "id": u.get("id", ""),
                     "version": u["version"],
                     "size": int(u.get("size") or 0),
                     "sha256": u.get("sha256", ""),
-                    "token": u.get("token", ""),
-                    "url": "http://%s:%d/api/download?release=1" % (ip_to(self.client_address[0]), ACTIVE_PORT),
+                    "token": u.get("token") or u.get("id", ""),
+                    "url": discovery_info(self.client_address[0])["url"] + "/api/download?release=1",
                 }
             pending = []
             for tid in TASK_ORDER:
                 t = TASKS.get(tid)
-                if not t or t.get("status") in ("done", "failed", "cancelled"):
+                if not t or t.get("cancel") or t.get("status") in ("done", "failed", "cancelled", "partial"):
                     continue
                 st = t.get("agents", {}).get(aid)
                 if not st or st.get("status") in ("done", "error"):
@@ -861,9 +1089,16 @@ class Handler(BaseHTTPRequestHandler):
         tid, aid = str(d.get("tid") or ""), str(d.get("aid") or "")
         with LOCK:
             t = TASKS.get(tid)
-            if not t:
+            if not t or aid not in t.get("agents", {}):
                 return self._json({"ok": False})
-            st = t.setdefault("agents", {}).setdefault(aid, {"files": {}})
+            cancelled = bool(t.get("cancel") or t.get("status") == "cancelled")
+            st = t["agents"][aid]
+            # 任务已取消：绝不接收旧被控端迟到的 done 回报把任务复活
+            if cancelled:
+                if d.get("status") == "error":
+                    st["msg"] = "已被主控端取消"
+                    st["updated"] = time.time()
+                return self._json({"ok": True, "cancel": True})
             if d.get("status"):
                 st["status"] = d["status"]
             if d.get("msg") is not None:
@@ -879,24 +1114,34 @@ class Handler(BaseHTTPRequestHandler):
                 fs["size"] = int(f.get("size") or 0)
                 fs["st"] = str(f.get("st") or "pending")
                 acc += fs["done"]
-                if fs["st"] in ("done", "error"):
+                if fs["st"] in ("done", "skipped", "error"):
                     record_history(tid, aid, agent_name, nm, fs["st"], fs["size"])
             st["done"] = acc
             task_recalc(t)
-        self._json({"ok": True, "cancel": bool(TASKS.get(tid, {}).get("cancel"))})
+            cancelled = bool(t.get("cancel"))
+        self._json({"ok": True, "cancel": cancelled})
 
     def distribute(self):
         d = self._body()
         agents = [str(x) for x in (d.get("agents") or [])]
-        names = [safe_name(str(x)) for x in (d.get("files") or [])]
+        names = [safe_rel(str(x)) for x in (d.get("files") or [])]
+        names = [n for n in names if n]
         target_dir = str(d.get("dir") or "").strip()
+        overwrite = bool(d.get("overwrite"))
+        skip_existing = bool(d.get("skipExisting"))
         if not agents:
             return self._json({"error": "请先勾选接收设备"}, 400)
         if not names:
             return self._json({"error": "请先选择要分发的文件或文件夹"}, 400)
+        if overwrite and skip_existing:
+            return self._json({"error": "「覆盖同名」与「已存在跳过」不能同时选择"}, 400)
+        if "\x00" in target_dir or ".." in target_dir.replace("\\", "/").split("/"):
+            return self._json({"error": "保存目录不能包含 .. 或非法字符"}, 400)
         files = []
         for nm in names:
-            p = REPO / nm
+            p = (REPO / nm)
+            if not within_repo(p):
+                return self._json({"error": "文件路径越界：%s" % nm}, 403)
             if p.is_dir():
                 # 文件夹：展开成里面的所有文件，保留相对路径
                 walked = walk_files(p)
@@ -906,20 +1151,26 @@ class Handler(BaseHTTPRequestHandler):
                     files.append({"rel": rel, "size": size, "mt": mt})
             elif p.is_file():
                 info = p.stat()
-                files.append({"rel": nm, "size": info.st_size, "mt": int(info.st_mtime)})
+                rel = rel_to_repo(p) or nm
+                files.append({"rel": rel, "size": info.st_size, "mt": int(info.st_mtime)})
             else:
                 return self._json({"error": "找不到：%s" % nm}, 400)
+        if len(files) > MAX_TASK_FILES:
+            return self._json({"error": "单次任务文件数超过上限 %d" % MAX_TASK_FILES}, 400)
         tid = next_tid()
         now = time.time()
         with LOCK:
+            known = [aid for aid in dict.fromkeys(agents) if aid in AGENTS]
+            if not known:
+                return self._json({"error": "所选设备均未连接过主控端，请等待被控端上线"}, 400)
             online = {aid: a.get("name", aid) for aid, a in AGENTS.items()}
             task = {
                 "id": tid,
                 "created": now,
                 "createdText": time.strftime("%m-%d %H:%M:%S"),
                 "dir": target_dir,
-                "overwrite": bool(d.get("overwrite")),
-                "skipExisting": bool(d.get("skipExisting")),
+                "overwrite": overwrite,
+                "skipExisting": skip_existing,
                 "files": files,
                 "labels": names,
                 "status": "running",
@@ -927,7 +1178,7 @@ class Handler(BaseHTTPRequestHandler):
                 "total": sum(f["size"] for f in files),
                 "agents": {
                     aid: {"status": "pending", "msg": "", "files": {}, "done": 0, "name": online.get(aid, aid)}
-                    for aid in agents
+                    for aid in known
                 },
             }
             TASKS[tid] = task
@@ -936,10 +1187,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def cancel(self):
         d = self._body()
-        tid = str(d.get("tid") or "")
+        tid = str(d.get("tid") or d.get("id") or "")
         with LOCK:
             t = TASKS.get(tid)
-            if t and t.get("status") not in ("done", "failed"):
+            if t and not t.get("cancel") and t.get("status") not in ("done", "failed", "partial"):
                 t["cancel"] = True
                 t["status"] = "cancelled"
                 for st in t.get("agents", {}).values():
@@ -947,6 +1198,32 @@ class Handler(BaseHTTPRequestHandler):
                         st["status"] = "error"
                         st["msg"] = "已被主控端取消"
         self._json({"ok": True})
+
+    def forget_agent(self):
+        """移除长期离线/已退役设备，避免幽灵设备永久拉低在线率"""
+        d = self._body()
+        aid = str(d.get("aid") or "")
+        days = None
+        if not aid and d.get("staleDays") is not None:
+            try:
+                days = max(1, int(d["staleDays"]))
+            except Exception:
+                return self._json({"error": "invalid staleDays"}, 400)
+        with LOCK:
+            if days is not None:
+                cutoff = time.time() - days * 86400
+                gone = [k for k, a in AGENTS.items() if not agent_online(a) and a.get("last", 0) < cutoff]
+                for k in gone:
+                    AGENTS.pop(k, None)
+                    UPGRADE_PENDING.pop(k, None)
+                return self._json({"ok": True, "removed": len(gone), "ids": gone})
+            if not aid or aid not in AGENTS:
+                return self._json({"error": "未找到该设备"}, 404)
+            AGENTS.pop(aid, None)
+            UPGRADE_PENDING.pop(aid, None)
+            for t in TASKS.values():
+                t.get("agents", {}).pop(aid, None)
+        self._json({"ok": True, "removed": 1})
 
     def upload(self):
         name = safe_name(self._query().get("name", ""))
@@ -956,29 +1233,91 @@ class Handler(BaseHTTPRequestHandler):
             total = int(self.headers.get("Content-Length") or 0)
         except Exception:
             total = 0
-        target = REPO / name
-        stem, suf = target.stem, target.suffix
-        k = 1
-        while target.exists():
-            k += 1
-            target = REPO / ("%s (%d)%s" % (stem, k, suf))
-        tmp = REPO / (target.name + ".uploading")
+        if total <= 0 or total > MAX_UPLOAD_BYTES:
+            self.close_connection = True
+            return self._json({"error": "文件为空或超过大小上限 %s" % human(MAX_UPLOAD_BYTES)}, 400)
+        with LOCK:
+            stem, suf = Path(name).stem, Path(name).suffix
+            k = 0
+            target = REPO / name
+            while target.exists():
+                k += 1
+                target = REPO / ("%s (%d)%s" % (stem, k, suf))
+            tmp = REPO / (target.name + ".uploading")
+        ctype = self.headers.get("Content-Type") or ""
+        boundary = b""
+        if "multipart/form-data" in ctype.lower():
+            m = re.search(r"boundary=([^;]+)", ctype)
+            if m:
+                # 边界值大小写敏感，不能整体 lower()
+                boundary = m.group(1).strip().strip('"').encode("utf-8", "replace")
         got = 0
-        with open(tmp, "wb") as f:
-            while got < total:
-                chunk = self.rfile.read(min(CHUNK, total - got))
-                if not chunk:
-                    break
-                f.write(chunk)
-                got += len(chunk)
-        if got != total:
+        written = 0
+        try:
+            with open(tmp, "wb") as f:
+                if boundary:
+                    # multipart/form-data：跳过分段头部，只保存第一个文件分段的正文
+                    endmark = b"\r\n--" + boundary
+                    keep = len(endmark)
+                    buf = b""
+                    started = False
+                    done = False
+                    while True:
+                        if not started:
+                            sep = buf.find(b"\r\n\r\n")
+                            if sep < 0:
+                                if len(buf) > 262144:
+                                    buf = b""
+                                chunk = self.rfile.read(min(CHUNK, max(0, total - got)))
+                                if not chunk:
+                                    break
+                                got += len(chunk)
+                                buf += chunk
+                                continue
+                            buf = buf[sep + 4:]
+                            started = True
+                        idx = buf.find(endmark)
+                        if idx >= 0:
+                            f.write(buf[:idx])
+                            written += idx
+                            done = True
+                            break
+                        if len(buf) > keep:
+                            f.write(buf[:-keep])
+                            written += len(buf) - keep
+                            buf = buf[-keep:]
+                        if got >= total:
+                            break
+                        chunk = self.rfile.read(min(CHUNK, total - got))
+                        if not chunk:
+                            break
+                        got += len(chunk)
+                        buf += chunk
+                    if not done and started and buf:
+                        f.write(buf)
+                        written += len(buf)
+                else:
+                    while got < total:
+                        chunk = self.rfile.read(min(CHUNK, total - got))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        written += len(chunk)
+                        got += len(chunk)
+                if written > 0:
+                    f.flush()
+                    os.fsync(f.fileno())
+        except Exception:
+            pass
+        if written <= 0 or (not boundary and got != total):
             try:
                 tmp.unlink()
             except Exception:
                 pass
             return self._json({"error": "上传中断"}, 400)
         os.replace(tmp, target)
-        self._json({"ok": True, "name": target.name, "size": got, "repo": repo_list()})
+        _DIR_CACHE.clear()
+        self._json({"ok": True, "name": target.name, "size": written, "repo": repo_list()})
 
     def upload_release(self):
         """发布新版 LANPush-Agent.exe，自动计算 SHA-256 供被控端校验（F19）"""
@@ -1001,6 +1340,9 @@ class Handler(BaseHTTPRequestHandler):
                 f.write(chunk)
                 sha.update(chunk)
                 got += len(chunk)
+            if got == total:
+                f.flush()
+                os.fsync(f.fileno())
         if got != total:
             try:
                 tmp.unlink()
@@ -1064,7 +1406,7 @@ class Handler(BaseHTTPRequestHandler):
                 }
             UPGRADES.insert(0, {
                 "id": uid, "at": time.strftime("%m-%d %H:%M"), "version": ver,
-                "scope": scope, "status": "running", "rows": rows,
+                "scope": scope, "status": "running", "token": token, "rows": rows,
             })
             del UPGRADES[20:]
             save_upgrades()
@@ -1144,18 +1486,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "file missing"}, 404)
         size = path.stat().st_size
         start = 0
-        m = re.match(r"bytes=(\d+)-", self.headers.get("Range") or "")
+        m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
         if m:
             start = int(m.group(1))
-        if start >= size:
+            end = min(size - 1, int(m.group(2))) if m.group(2) else size - 1
+        else:
+            end = size - 1
+        if start >= size or end < start:
             return self._send(416, b"", "text/plain", {"Content-Range": "bytes */%d" % size})
-        length = size - start
+        length = end - start + 1
         self.send_response(206 if m else 200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(length))
         self.send_header("Accept-Ranges", "bytes")
         if m:
-            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, size - 1, size))
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
@@ -1188,6 +1533,8 @@ def state_payload() -> dict:
                     "freeText": human(a.get("free") or 0),
                     "ver": a.get("ver"),
                     "canUpgrade": agent_can_upgrade(a),
+                "autoStart": bool(a.get("autoStart")),
+                "mem": a.get("mem") or 0,
                     "cap": a.get("cap"),
                     "ago": int(now - a.get("last", now)),
                 }
@@ -1219,7 +1566,11 @@ def state_payload() -> dict:
         "defaultDir": str(CFG.get("defaultDir") or ""),
         "stats": stats_payload(),
         "release": release_info(),
-        "upgrades": UPGRADES[:20],
+        "upgrades": list(UPGRADES[:20]),
+        "nasMode": NAS_MODE,
+        "auth": "gateway" if GATEWAY_MODE else ("token" if TOKEN else "none"),
+        "directConsole": ALLOW_DIRECT_CONSOLE and not TOKEN,
+        "gatewayPrefix": GATEWAY_PREFIX if GATEWAY_MODE else "",
     }
 
 
@@ -1230,24 +1581,45 @@ def html_page() -> str:
         if cand.is_file():
             path = cand
     try:
-        return path.read_text(encoding="utf-8")
+        page = path.read_text(encoding="utf-8")
+        # 统一网关入口下修正相对静态资源；API 前缀与令牌由页面内 apiUrl() 处理
+        if GATEWAY_MODE:
+            prefix = GATEWAY_PREFIX.rstrip("/")
+            page = page.replace('href="logo.png"', 'href="%s/logo.png"' % prefix)
+            page = page.replace('src="logo.png"', 'src="%s/logo.png"' % prefix)
+        return page
     except Exception as e:
         return "<h1>界面文件缺失</h1><pre>%s\n%s</pre>" % (path, e)
 
 
 _HOST_MUTEX = None
+_UNIX_LOCK_FH = None
 
 
 def single_instance() -> bool:
-    """命名互斥体，防止重复运行产生多个托盘图标"""
-    global _HOST_MUTEX
+    """Windows 命名互斥体 / Linux flock，防止重复运行产生多进程抢端口与 UDP 8098"""
+    global _HOST_MUTEX, _UNIX_LOCK_FH
+    if sys.platform != "win32":
+        import fcntl
+        try:
+            fh = open(DATA / "host.lock", "w")
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fh.write(str(os.getpid()))
+            fh.flush()
+            _UNIX_LOCK_FH = fh
+            return True
+        except Exception as e:
+            # 锁文件写不了（目录权限问题）不能当成「已有实例」，否则服务永远起不来
+            print("无法创建单实例锁（%s）：%s" % (DATA / "host.lock", e), file=sys.stderr)
+            return True
     try:
         import ctypes
 
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
         kernel32.CreateMutexW.restype = ctypes.c_void_p
-        for name in ("Global\\LANPushHostMutex", "Local\\LANPushHostMutex"):
+        for name in ("Global\\LANPushHostMutex_%d" % int(CFG.get("port") or 8080),
+                     "Local\\LANPushHostMutex_%d" % int(CFG.get("port") or 8080)):
             ctypes.set_last_error(0)
             h = kernel32.CreateMutexW(None, False, name)
             err = ctypes.get_last_error()
@@ -1283,10 +1655,28 @@ def ensure_firewall():
             pass
 
 
+if hasattr(socketserver, "UnixStreamServer"):
+    class _UnixThreadingServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+        allow_reuse_address = True
+else:
+    _UnixThreadingServer = None
+
+
 def main():
-    global ACTIVE_PORT
+    global ACTIVE_PORT, GATEWAY_MODE
+    args = BOOT_ARGS
+    if args.port:
+        ACTIVE_PORT = args.port
+        CFG["port"] = args.port
+    socket_path = args.socket or (os.environ.get("LANPUSH_SOCKET") or "")
+    if socket_path:
+        GATEWAY_MODE = True
+
     if not single_instance():
-        # 已有主控在运行：直接打开它的控制台，不重复创建托盘
+        if NAS_MODE:
+            print("已有主控实例在运行，退出。", file=sys.stderr)
+            sys.exit(1)
         try:
             p = int((DATA / "active_port.txt").read_text(encoding="utf-8").strip())
         except Exception:
@@ -1296,15 +1686,23 @@ def main():
     ensure_firewall()
     load_history()
     load_upgrades()
+    threading.Thread(target=history_flush_loop, daemon=True).start()
+    atexit.register(lambda: _HISTORY_DIRTY and save_history())
+
     port = int(CFG.get("port") or 8080)
+    httpd = None
     for attempt in range(12):
         try:
             httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
             break
         except OSError:
             port += 1
-    else:
-        msgbox("没有可用端口（8080-8091 都被占用），程序退出。")
+    if httpd is None:
+        err = "启动失败：端口 %d-%d 都被占用，请修改端口后重试。" % (port - 12, port - 1)
+        if os.environ.get("TRIM_TEMP_LOGFILE"):
+            with open(os.environ["TRIM_TEMP_LOGFILE"], "w", encoding="utf-8") as f:
+                f.write(err)
+        msgbox(err)
         return
     ACTIVE_PORT = port
     try:
@@ -1312,20 +1710,45 @@ def main():
     except Exception:
         pass
     httpd.daemon_threads = True
+    unix_httpd = None
+    if socket_path and _UnixThreadingServer is not None:
+        sock_file = Path(socket_path)
+        sock_file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if sock_file.exists() or sock_file.is_symlink():
+                sock_file.unlink()
+            unix_httpd = _UnixThreadingServer(str(sock_file), Handler)
+        except Exception as e:
+            # 网关 Socket 起不来不致命：降级为仅 TCP 模式，控制台仍可从 http://<NAS_IP>:<port>/ 访问
+            warn = "统一网关 Socket 不可用（%s），已降级为仅 TCP 模式：http://<NAS_IP>:%d/" % (e, port)
+            print(warn, file=sys.stderr)
+            if os.environ.get("TRIM_TEMP_LOGFILE"):
+                try:
+                    with open(os.environ["TRIM_TEMP_LOGFILE"], "w", encoding="utf-8") as f:
+                        f.write(warn)
+                except Exception:
+                    pass
+            unix_httpd = None
+        threading.Thread(target=unix_httpd.serve_forever, daemon=True).start()
     threading.Thread(target=discovery_loop, daemon=True).start()
     threading.Thread(target=discovery_reply_loop, daemon=True).start()
     url = "http://127.0.0.1:%d" % port
-    if CFG.get("autoOpenBrowser", True):
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    open_url = url + ("?token=" + TOKEN if TOKEN and not GATEWAY_MODE else "")
+    if CFG.get("autoOpenBrowser", True) and not args.no_browser and not NAS_MODE:
+        threading.Timer(0.8, lambda: webbrowser.open(open_url)).start()
     print("%s %s 已启动" % (APP_NAME, VERSION))
-    print("本机访问：%s" % url)
+    print("本机访问：%s" % open_url)
     print("局域网访问：http://%s:%d" % (lan_ip(), port))
+    if socket_path:
+        print("统一网关 Socket：%s" % socket_path)
     print("文件仓库：%s" % REPO)
 
     def open_console():
-        webbrowser.open(url)
+        webbrowser.open(open_url)
 
     def open_repo():
+        if NAS_MODE or sys.platform != "win32":
+            return
         try:
             subprocess.Popen(["explorer", str(REPO)])
         except Exception:
@@ -1333,7 +1756,23 @@ def main():
 
     def do_exit():
         try:
-            httpd.shutdown()
+            # shutdown 必须在 serve_forever 之外的线程调用，否则会死锁
+            threading.Thread(target=httpd.shutdown, daemon=True).start()
+            httpd.server_close()
+        except Exception:
+            pass
+        if unix_httpd is not None:
+            try:
+                threading.Thread(target=unix_httpd.shutdown, daemon=True).start()
+                unix_httpd.server_close()
+            except Exception:
+                pass
+            try:
+                Path(socket_path).unlink()
+            except Exception:
+                pass
+        try:
+            save_history()
         except Exception:
             pass
         try:
@@ -1374,6 +1813,8 @@ def main():
             httpd.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            do_exit()
 
 
 if __name__ == "__main__":

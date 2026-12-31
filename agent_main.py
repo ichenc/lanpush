@@ -24,7 +24,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.0.4"
+VERSION = "1.1.0"
 APP_NAME = "LANPush 被控端"
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -36,10 +36,138 @@ MAX_RETRY = 5
 STATUS = {"base": "", "last_ok": 0.0, "device": "", "running": True}
 FORCE_DISCOVER = False  # 托盘「重新寻找主控端」触发立即重新发现
 MANUAL_SERVER = ""      # 托盘「设置主控地址」即时生效的主控 URL
+AUTH_TOKEN = ""         # 主控开启鉴权时，由发现应答或手动地址带来的访问令牌
 # 远程升级状态（F19）：后台线程执行下载/替换，心跳线程照常上报进度
 UPDATE_LOCK = threading.Lock()
 UPDATE_STATE = {}
 UPDATE_DONE_IDS = set()
+# 资源占用统计：用于判断「占用不大」时再询问开机自启
+NET_STATS = {"down": 0, "up": 0}
+
+
+# ---------------------------------------------------------------- 开机自启
+AUTOSTART_NAME = "LANPushAgent"
+AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+# 询问阈值：内存 < 150MB、CPU < 8%、累计流量 < 20MB 才认为「占用不大」
+AUTOSTART_MEM_MB = 150.0
+AUTOSTART_CPU_PCT = 8.0
+AUTOSTART_NET_MB = 20.0
+
+
+def autostart_enabled() -> bool:
+    """当前用户是否已设置开机自启"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY, 0, winreg.KEY_READ) as k:
+            winreg.QueryValueEx(k, AUTOSTART_NAME)
+        return True
+    except Exception:
+        return False
+
+
+def autostart_command() -> str:
+    exe = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else Path(sys.argv[0]).resolve()
+    return '"%s"' % exe
+
+
+def set_autostart(enable: bool) -> bool:
+    """写入 / 移除当前用户的开机启动项（不需要管理员权限）"""
+    if sys.platform != "win32":
+        return False
+    if not getattr(sys, "frozen", False):
+        log("源码模式下无法设置开机自启，请使用打包后的 LANPush-Agent.exe")
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            if enable:
+                winreg.SetValueEx(k, AUTOSTART_NAME, 0, winreg.REG_SZ, autostart_command())
+                log("已设置开机自启：%s" % autostart_command())
+            else:
+                try:
+                    winreg.DeleteValue(k, AUTOSTART_NAME)
+                    log("已取消开机自启")
+                except FileNotFoundError:
+                    pass
+        return True
+    except Exception as e:
+        log("设置开机自启失败：%s" % e)
+        return False
+
+
+def process_memory_mb() -> float:
+    """当前进程工作集内存（MB）"""
+    if sys.platform != "win32":
+        return 0.0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        cnt = PMC()
+        cnt.cb = ctypes.sizeof(cnt)
+        psapi = ctypes.WinDLL("psapi")
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        psapi.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(PMC), ctypes.c_uint32]
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        h = kernel32.GetCurrentProcess()
+        if psapi.GetProcessMemoryInfo(h, ctypes.byref(cnt), cnt.cb):
+            return float(cnt.WorkingSetSize) / 1048576.0
+    except Exception:
+        pass
+    return 0.0
+
+
+_CPU_SAMPLE = {"t": 0.0, "k": 0, "u": 0}
+
+
+def process_cpu_percent() -> float:
+    """进程 CPU 占用百分比（两次采样差值）"""
+    if sys.platform != "win32":
+        return 0.0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kern, usr = wintypes.FILETIME(), wintypes.FILETIME()
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.GetProcessTimes.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.FILETIME),
+                                             ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME)]
+        kernel32.GetProcessTimes.restype = wintypes.BOOL
+        h = kernel32.GetCurrentProcess()
+        if not kernel32.GetProcessTimes(h, ctypes.byref(kern), ctypes.byref(usr)):
+            return 0.0
+
+        def val(ft):
+            return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+
+        now = time.time()
+        k, u = val(kern), val(usr)
+        prev_t, prev_k, prev_u = _CPU_SAMPLE["t"], _CPU_SAMPLE["k"], _CPU_SAMPLE["u"]
+        _CPU_SAMPLE.update({"t": now, "k": k, "u": u})
+        if not prev_t:
+            return 0.0
+        dt = now - prev_t
+        if dt <= 0:
+            return 0.0
+        used = ((k - prev_k) + (u - prev_u)) / 1e7
+        return max(0.0, min(100.0, used / dt * 100.0))
+    except Exception:
+        return 0.0
 
 
 # ---------------------------------------------------------------- 基础
@@ -136,6 +264,7 @@ def load_config() -> dict:
         cfg["name"] = osname or "PC"
     if not cfg.get("saveDir"):
         cfg["saveDir"] = default_save_dir()
+    set_auth_token(cfg.get("token") or "")
     save_config(cfg)
     return cfg
 
@@ -208,11 +337,37 @@ def ensure_firewall():
 
 
 # ---------------------------------------------------------------- HTTP
+def set_auth_token(token: str):
+    """记住主控下发的令牌，所有后续请求都带上（含升级替换助手）"""
+    global AUTH_TOKEN
+    AUTH_TOKEN = str(token or "").strip()[:120]
+
+
+def auth_headers(extra: dict = None) -> dict:
+    h = dict(extra or {})
+    if AUTH_TOKEN:
+        h["X-LANPush-Token"] = AUTH_TOKEN
+    return h
+
+
+def auth_url(url: str) -> str:
+    """GET 下载/校验请求附上 token（兼容 PowerShell 助手与浏览器式鉴权）"""
+    if not AUTH_TOKEN or not url:
+        return url
+    sep = "&" if "?" in url else "?"
+    return url + sep + "token=" + urllib.parse.quote(AUTH_TOKEN, safe="")
+
+
 def post_json(url: str, obj: dict, timeout: float = 15.0) -> dict:
     data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(url, data=data, headers=auth_headers({"Content-Type": "application/json"}))
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+        raw = r.read()
+    NET_STATS["up"] += len(data) + len(raw)
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        return {}
 
 
 def _local_ips():
@@ -274,7 +429,7 @@ def _probe_ping(ip: str, port: int, timeout: float = 0.25):
         if info.get("service") != "lanpush":
             return None
         return {"server": "http://%s:%d" % (ip, port), "name": info.get("name", ""),
-                "port": int(info.get("port") or port)}
+                "port": int(info.get("port") or port), "token": str(info.get("token") or "")}
     except Exception:
         return None
 
@@ -392,6 +547,7 @@ def discover(timeout: float = 8.0, hint_port: int = 0):
         server = _parse_server(info, addr)
         if server:
             found = server
+            set_auth_token(info.get("token"))
             log("找到主控端：%s（%s）" % (found, info.get("name", "")))
             break
 
@@ -407,6 +563,7 @@ def discover(timeout: float = 8.0, hint_port: int = 0):
     ports = [hint_port, 8080] if hint_port and hint_port != 8080 else [8080]
     r = _scan_subnet(ports, time.time() + max(2.5, timeout - (time.time() - start)))
     if r:
+        set_auth_token(r.get("token"))
         log("通过 HTTP 扫描找到主控端：%s（%s）" % (r["server"], r["name"]))
         return r["server"]
     log("没有找到主控端（UDP 广播 + 主动询问 + 子网扫描均已尝试）")
@@ -416,7 +573,7 @@ def discover(timeout: float = 8.0, hint_port: int = 0):
 
 # ---------------------------------------------------------------- 进度回报
 class Reporter:
-    def __init__(self, base, aid, tid, files):
+    def __init__(self, base, aid, tid, files, on_cancel=None):
         self.base = base.rstrip("/")
         self.aid = aid
         self.tid = tid
@@ -424,6 +581,8 @@ class Reporter:
         self.last = 0.0
         self.status = "running"
         self.msg = ""
+        self.cancelled = False
+        self.on_cancel = on_cancel
 
     def touch(self, name, done=None, size=None, st=None):
         f = self.files.setdefault(name, {"done": 0, "size": 0, "st": "pending"})
@@ -453,6 +612,11 @@ class Reporter:
         }
         try:
             r = post_json(self.base + "/api/progress", payload, timeout=10)
+            if isinstance(r, dict) and r.get("cancel") and not self.cancelled:
+                self.cancelled = True
+                log("主控端已取消任务 %s，立即停止下载" % self.tid)
+                if self.on_cancel:
+                    self.on_cancel()
             return r
         except Exception:
             return None
@@ -460,11 +624,30 @@ class Reporter:
 
 # ---------------------------------------------------------------- 下载
 def unique_path(p: Path) -> Path:
+    """同名时自动加序号：file (1).txt、file (2).txt……"""
     stem, suf, i = p.stem, p.suffix, 1
-    while p.exists():
+    while True:
+        cand = p.with_name("%s (%d)%s" % (stem, i, suf))
+        if not cand.exists():
+            return cand
         i += 1
-        p = p.with_name("%s (%d)%s" % (stem, i, suf))
-    return p
+
+
+def safe_final_path(dest: Path, rel: str) -> Path:
+    """校验相对路径不越出接收目录（防 ../、绝对路径、盘符、NUL）"""
+    norm = str(rel or "").replace("\\", "/")
+    if not norm or "\x00" in norm or norm.startswith("/") or re.match(r"^[A-Za-z]:", norm):
+        raise IOError("非法文件路径：%s" % rel)
+    parts = [p for p in norm.split("/") if p not in ("", ".")]
+    if not parts or ".." in parts:
+        raise IOError("文件路径越界：%s" % rel)
+    root = dest.resolve()
+    final = root.joinpath(*parts).resolve()
+    try:
+        final.relative_to(root)
+    except Exception:
+        raise IOError("文件路径越界：%s" % rel)
+    return final
 
 
 def tmp_name(rel: str) -> str:
@@ -479,7 +662,7 @@ def tmp_name(rel: str) -> str:
 def fetch_file(base, task, f, dest: Path, rep: Reporter, cancel_flag):
     rel = str(f.get("rel") or f.get("name") or "")
     size, mt = int(f["size"]), f.get("mt")
-    final = dest / rel.replace("\\", "/")
+    final = safe_final_path(dest, rel)
     try:
         final.parent.mkdir(parents=True, exist_ok=True)
     except Exception as e:
@@ -515,14 +698,14 @@ def fetch_file(base, task, f, dest: Path, rep: Reporter, cancel_flag):
     rep.touch(rel, done=start, size=size, st="running")
     rep.flush(force=True)
 
-    url = "%s/api/download?task=%s&i=%d" % (base.rstrip("/"), urllib.parse.quote(task["id"]), f["i"])
+    url = auth_url("%s/api/download?task=%s&i=%d" % (base.rstrip("/"), urllib.parse.quote(task["id"]), f["i"]))
     attempt = 0
     while True:
         if cancel_flag():
             raise InterruptedError("任务已取消")
         try:
             headers = {"Range": "bytes=%d-" % start} if start > 0 else {}
-            req = urllib.request.Request(url, headers=headers)
+            req = urllib.request.Request(url, headers=auth_headers(headers))
             with urllib.request.urlopen(req, timeout=60) as resp:
                 mode = "ab"
                 if start > 0 and resp.status == 200:
@@ -536,6 +719,7 @@ def fetch_file(base, task, f, dest: Path, rep: Reporter, cancel_flag):
                             break
                         fh.write(chunk)
                         start += len(chunk)
+                        NET_STATS["down"] += len(chunk)
                         rep.touch(rel, done=start, size=size)
                         rep.flush()
             break
@@ -599,29 +783,37 @@ def run_task(base, aid, task, cfg) -> None:
         return
 
     files = task.get("files", [])
+    cancelled = {"v": False}
     rep = Reporter(
         base, aid, tid,
         {str(f.get("rel") or f.get("name")): {"done": 0, "size": f["size"], "st": "pending"} for f in files},
+        on_cancel=lambda: cancelled.__setitem__("v", True),
     )
     log("收到任务 %s：%d 个文件 → %s" % (tid, len(files), dest))
-    rep.flush(force=True, status="running")
+    r = rep.flush(force=True, status="running")
+    if r and r.get("cancel"):
+        log("任务 %s 在开始前已被主控端取消" % tid)
+        return
     # 错开 0~1.5 秒，避免 20 台同时猛冲主控端磁盘
     time.sleep(random.uniform(0, 1.5))
+    if cancelled["v"] or rep.cancelled:
+        log("任务 %s 已取消，跳过下载" % tid)
+        return
 
-    cancelled = {"v": False}
+    cancel_flag = lambda: cancelled["v"] or rep.cancelled
     for f in files:
-        if cancelled["v"]:
+        if cancel_flag():
             break
         rel = str(f.get("rel") or f.get("name"))
         try:
-            part = fetch_file(base, task, f, dest, rep, lambda: cancelled["v"])
-            final = dest / rel.replace("\\", "/")
+            part = fetch_file(base, task, f, dest, rep, cancel_flag)
+            final = safe_final_path(dest, rel)
             res = place_file(part, final, bool(task.get("overwrite")), bool(task.get("skip_existing")))
             try:
                 (dest / ".lanpush_tmp" / (tmp_name(rel) + ".meta")).unlink(missing_ok=True)
             except Exception:
                 pass
-            rep.touch(rel, done=f["size"], size=f["size"], st="done")
+            rep.touch(rel, done=f["size"], size=f["size"], st="done" if res == "saved" else "skipped")
             rep.flush(force=True)
             log("  %s %s（%s）" % ("跳过" if res == "skipped" else "完成", rel, human(f["size"])))
         except InterruptedError:
@@ -687,6 +879,7 @@ def download_release(base, u):
         if not url.startswith("/"):
             url = "/" + url
         url = base.rstrip("/") + url
+    url = auth_url(url)
     log("开始下载新版被控端：v%s（%s）" % (u.get("version", "?"), human(total)))
     attempt = 0
     while True:
@@ -697,7 +890,7 @@ def download_release(base, u):
             break
         try:
             headers = {"Range": "bytes=%d-" % start} if start > 0 else {}
-            req = urllib.request.Request(url, headers=headers)
+            req = urllib.request.Request(url, headers=auth_headers(headers))
             with urllib.request.urlopen(req, timeout=90) as resp:
                 mode = "ab"
                 if start > 0 and resp.status == 200:
@@ -709,6 +902,7 @@ def download_release(base, u):
                             break
                         fh.write(chunk)
                         start += len(chunk)
+                        NET_STATS["down"] += len(chunk)
                         if total:
                             with UPDATE_LOCK:
                                 if UPDATE_STATE.get("id") == u.get("id"):
@@ -753,18 +947,20 @@ def download_release(base, u):
     return target
 
 
-def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path) -> Path:
+def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path, auth_token: str = "") -> Path:
     """生成独立的 PowerShell 替换助手：等旧进程退出 → 备份 → 覆盖 → 重启 → 失败回滚"""
     folder = DATA / ".update"
     folder.mkdir(parents=True, exist_ok=True)
     helper = folder / "replace.ps1"
-    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
+    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token,[string]$AuthToken)
 $ErrorActionPreference = 'Stop'
 $Base = $Base.TrimEnd('/')
+$Headers = @{}
+if ($AuthToken) { $Headers['X-LANPush-Token'] = $AuthToken }
 function Report($status, $msg, $ver) {
   try {
     $body = @{ aid=$Aid; id=$Uid; status=$status; msg=$msg; ver=$ver } | ConvertTo-Json -Compress
-    Invoke-RestMethod -Uri ($Base + '/api/upgrade/status') -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 5 | Out-Null
+    Invoke-RestMethod -Uri ($Base + '/api/upgrade/status') -Method Post -ContentType 'application/json' -Headers $Headers -Body $body -TimeoutSec 5 | Out-Null
   } catch {}
 }
 function Rollback($reason) {
@@ -791,7 +987,7 @@ for ($i=0; $i -lt 60; $i++) {
     $v = [uri]::EscapeDataString($Aid)
     $t = [uri]::EscapeDataString($TargetVer)
     $k = [uri]::EscapeDataString($Token)
-    $r = Invoke-RestMethod -Uri ($Base + '/api/upgrade/verify?aid=' + $v + '&ver=' + $t + '&token=' + $k) -Method Get -TimeoutSec 3
+    $r = Invoke-RestMethod -Uri ($Base + '/api/upgrade/verify?aid=' + $v + '&ver=' + $t + '&token=' + $k) -Method Get -Headers $Headers -TimeoutSec 3
     if ($r.ok) { $ok = $true; break }
   } catch {}
 }
@@ -822,7 +1018,7 @@ def apply_update(base, aid, u):
             return
         exe = Path(sys.executable).resolve()
         bak = exe.with_name(exe.name + ".bak")
-        helper = write_replace_helper(base, aid, uid, ver, exe, new, bak)
+        helper = write_replace_helper(base, aid, uid, ver, exe, new, bak, AUTH_TOKEN)
         with UPDATE_LOCK:
             UPDATE_STATE["status"] = "restarting"
             UPDATE_STATE["pct"] = 100
@@ -831,13 +1027,22 @@ def apply_update(base, aid, u):
         # 主控端据此确认「确实换成了新 exe」，而不是靠版本号字符串比对。
         write_upgrade_token(str(u.get("token") or uid))
         log("已拉起替换助手，准备重启为 v%s" % ver)
-        flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
-             str(os.getpid()), str(exe), str(new), str(bak), base, aid, uid, ver,
-             str(u.get("token") or uid)],
-            creationflags=flags, close_fds=True,
-        )
+        # 注意：不能用 DETACHED_PROCESS(0x8)——它会让 powershell.exe -File 静默跳过脚本直接退出，
+        # 替换助手看似拉起却什么都不做。CREATE_NO_WINDOW 才是正确的「不弹黑框」方式。
+        flags = 0x00000200 | 0x08000000  # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+        try:
+            proc = subprocess.Popen(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
+                 str(os.getpid()), str(exe), str(new), str(bak), base, aid, uid, ver,
+                 str(u.get("token") or uid), AUTH_TOKEN],
+                creationflags=flags, close_fds=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            time.sleep(0.6)
+            if proc.poll() is not None:
+                log("替换助手已退出（返回码 %s），请检查应用目录权限或 PowerShell 策略" % proc.returncode)
+        except Exception as e:
+            log("拉起替换助手失败：%s" % e)
         time.sleep(0.3)
         os._exit(0)
     except Exception as e:
@@ -859,6 +1064,16 @@ def main():
             cfg["server"] = args[i + 1]
         elif a == "--dir" and i + 1 < len(args):
             cfg["saveDir"] = args[i + 1]
+        elif a == "--token" and i + 1 < len(args):
+            set_auth_token(args[i + 1])
+    if cfg.get("server"):
+        u = urllib.parse.urlparse(cfg["server"])
+        q = urllib.parse.parse_qs(u.query)
+        if q.get("token") and not cfg.get("token"):
+            set_auth_token(q["token"][0])
+        if u.query:
+            cfg["server"] = "%s://%s" % (u.scheme or "http", u.netloc)
+    cfg["token"] = AUTH_TOKEN
     save_config(cfg)
 
     aid = cfg["id"]
@@ -876,6 +1091,7 @@ def main():
             fail_streak = 0
             FORCE_DISCOVER = False
             cfg["server"] = base
+            cfg["token"] = AUTH_TOKEN
             save_config(cfg)
             log("使用手动设置的主控地址：%s" % base)
         elif FORCE_DISCOVER:
@@ -887,6 +1103,7 @@ def main():
             if found:
                 base = found
                 cfg["server"] = base
+                cfg["token"] = AUTH_TOKEN
                 save_config(cfg)
                 fail_streak = 0
             elif not base:
@@ -916,13 +1133,17 @@ def main():
             resp = post_json(
                 base.rstrip("/") + "/api/sync",
                 {"id": aid, "name": cfg["name"], "saveDir": cfg["saveDir"], "free": free,
-                 "ver": VERSION, "upg": upg, "cap": "upg", "upgToken": read_upgrade_token()},
+                 "ver": VERSION, "upg": upg, "cap": "upg", "upgToken": read_upgrade_token(),
+                 "autoStart": autostart_enabled(), "mem": round(process_memory_mb(), 1)},
                 timeout=15,
             )
             server_url = resp.get("server") or base
             if server_url and server_url != base:
                 base = server_url
                 cfg["server"] = base
+                save_config(cfg)
+            if cfg.get("token") != AUTH_TOKEN:
+                cfg["token"] = AUTH_TOKEN
                 save_config(cfg)
             fail_streak = 0
             STATUS["base"] = base
@@ -1030,9 +1251,17 @@ def _tray_main():
         val = val.strip().rstrip("/")
         if val and not val.lower().startswith(("http://", "https://")):
             val = "http://" + val
-        hostpart = val.split("//", 1)[-1]
-        if hostpart and ":" not in hostpart:
-            val += ":8080"
+        u = urllib.parse.urlparse(val)
+        if u.query:
+            q = urllib.parse.parse_qs(u.query)
+            if q.get("token"):
+                set_auth_token(q["token"][0])
+        hostpart = u.netloc or u.path.strip("/")
+        if not hostpart:
+            return
+        if ":" not in hostpart:
+            hostpart += ":8080"
+        val = "%s://%s" % (u.scheme or "http", hostpart)
         MANUAL_SERVER = val
         log("已手动设置主控地址：%s" % val)
 
@@ -1044,11 +1273,35 @@ def _tray_main():
         # 不能等主循环优雅退出（可能在长 sleep），直接结束
         os._exit(0)
 
+    def toggle_autostart():
+        """托盘菜单：开机自启开关"""
+        if autostart_enabled():
+            set_autostart(False)
+            msgbox("已取消开机自启。\n可随时在托盘菜单里重新开启。", APP_NAME)
+        else:
+            if set_autostart(True):
+                msgbox("已设置为开机自动启动。", APP_NAME)
+            else:
+                msgbox("设置开机自启失败，请检查系统权限。", APP_NAME)
+
+    def show_status():
+        mem = process_memory_mb()
+        cpu = process_cpu_percent()
+        net = (NET_STATS["down"] + NET_STATS["up"]) / 1048576.0
+        msgbox(
+            "%s\n\n%s\n版本：%s\n内存：%.0f MB\nCPU：%.1f%%\n累计流量：%.2f MB\n开机自启：%s"
+            % (APP_NAME, _status_line(), VERSION, mem, cpu, net,
+               "已开启" if autostart_enabled() else "未开启"),
+            APP_NAME,
+        )
+
+    autostart_label = "关闭开机自启" if autostart_enabled() else "开启开机自启"
     items = [
-        (1001, "查看状态", lambda: msgbox(_status_line(), APP_NAME)),
+        (1001, "查看状态", show_status),
         (1002, "重新寻找主控端", rediscover),
         (1006, "设置主控地址", set_server),
         (1003, "查看运行日志", show_log),
+        (1007, autostart_label, toggle_autostart),
         (1004, None, None),
         (1005, "退出被控端", do_exit),
     ]

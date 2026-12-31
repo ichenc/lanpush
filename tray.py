@@ -11,6 +11,11 @@ from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
 
+# 系统图标 ID：模块级定义，保证 Linux / NAS 上也能被 host_main 正常 import
+IDI_APPLICATION = 32512
+IDI_INFORMATION = 32516
+IDI_WARNING = 32515
+
 if IS_WINDOWS:
     from ctypes import wintypes
 
@@ -36,14 +41,12 @@ if IS_WINDOWS:
     WM_LBUTTONDBLCLK = 0x0203
     WM_RBUTTONUP = 0x0205
     WM_COMMAND = 0x0111
+    WM_CLOSE = 0x0010
     WM_DESTROY = 0x0002
     MF_STRING = 0x0000
     MF_SEPARATOR = 0x0800
     TPM_RIGHTBUTTON = 0x0002
     TPM_RETURNCMD = 0x0100
-    IDI_APPLICATION = 32512
-    IDI_INFORMATION = 32516
-    IDI_WARNING = 32515
     HWND_MESSAGE = -3
     IMAGE_ICON = 1
     LR_LOADFROMFILE = 0x0010
@@ -135,6 +138,9 @@ if IS_WINDOWS:
     _user32.PostMessageW.restype = wintypes.BOOL
     _user32.DestroyWindow.argtypes = [wintypes.HWND]
     _user32.DestroyWindow.restype = wintypes.BOOL
+    _user32.PostQuitMessage.argtypes = [ctypes.c_int]
+    _kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    _kernel32.GetModuleHandleW.restype = wintypes.HMODULE
     _shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
     _shell32.Shell_NotifyIconW.restype = wintypes.BOOL
 
@@ -174,7 +180,7 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
         return False
 
     icon_id = icon_id if icon_id is not None else IDI_INFORMATION
-    state = {"hwnd": None, "menu": {}, "nid": None, "proc": None}
+    state = {"hwnd": None, "menu": {}, "nid": None, "proc": None, "custom_icon": None}
     callbacks = {int(cid): cb for cid, _label, cb in items}
 
     def build_menu():
@@ -226,9 +232,11 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
                 if state["nid"] is not None:
                     _shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(state["nid"]))
                     state["nid"] = None
-                if state["custom_icon"]:
+                if state.get("custom_icon"):
                     _user32.DestroyIcon(state["custom_icon"])
                     state["custom_icon"] = None
+                _ACTIVE["hwnd"] = None
+                _user32.PostQuitMessage(0)
         except Exception:
             pass
         return _user32.DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -251,6 +259,7 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
         0, 0, 0, 0, HWND_MESSAGE, None, hinst, None,
     )
     if not hwnd:
+        _ACTIVE["hwnd"] = None
         return False
     state["hwnd"] = hwnd
     state["proc"] = wnd_proc  # 防止被 GC
@@ -284,6 +293,10 @@ def run_tray(title, items, on_double_click=None, icon_id=None, tip=None, icon_pa
     nid.szTip = (title or "LANPush")[:127]
 
     if not _shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)):
+        if custom_icon:
+            _user32.DestroyIcon(custom_icon)
+        _ACTIVE["hwnd"] = None
+        _user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
         return False
     state["nid"] = nid
 

@@ -1,0 +1,186 @@
+#!/bin/bash
+# LANPush fnOS 生命周期脚本：start / stop / status
+# 控制台通过统一网关 app.sock 提供；TCP 端口保留给 Windows 被控端发现/下载。
+
+APPNAME="lanpush"
+APP_DIR="${TRIM_APPDEST}"
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+
+# 运行时：优先 fnOS 的 python312 应用，其次系统自带 Python 3.8+
+detect_python() {
+  local cand
+  for cand in /var/apps/python312/target/bin/python3 python3 /usr/bin/python3 python; do
+    command -v "$cand" >/dev/null 2>&1 || continue
+    if "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] >= (3, 8) else 1)' >/dev/null 2>&1; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+GATEWAY_PREFIX="/app/lanpush"
+SOCKET_PATH="${APP_DIR}/app.sock"
+SERVICE_PORT="${TRIM_SERVICE_PORT:-8080}"
+PYTHON=""
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+fail() {
+  {
+    echo "$1"
+    [ -f "$LOG_FILE" ] && tail -n 15 "$LOG_FILE"
+  } > "$TRIM_TEMP_LOGFILE" 2>/dev/null
+  log_msg "ERROR: $1"
+  exit 1
+}
+
+check_process() {
+  local pid="$1"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# 定位 host_main.py：fnOS 安装后的目录布局（target / app 根 / 软链）随版本不同，
+# 这里依次尝试常见位置，最后用 find 兜底。
+find_main() {
+  local cand
+  for cand in \
+    "${TRIM_APPDEST}/app/host_main.py" \
+    "${TRIM_APPDEST}/host_main.py" \
+    "/var/apps/${APPNAME}/app/host_main.py" \
+    "/var/apps/${APPNAME}/host_main.py" \
+    "/var/apps/${APPNAME}/target/app/host_main.py"; do
+    if [ -f "$cand" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  for root in "${TRIM_APPDEST}" "/var/apps/${APPNAME}" "/var/apps/${APPNAME}/target"; do
+    [ -d "$root" ] || continue
+    cand="$(find "$root" -maxdepth 4 -name host_main.py -type f 2>/dev/null | head -n 1)"
+    if [ -n "$cand" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+dump_layout() {
+  {
+    echo "应用根目录内容："
+    for root in "${TRIM_APPDEST}" "/var/apps/${APPNAME}" "/var/apps/${APPNAME}/target"; do
+      [ -d "$root" ] || continue
+      echo "--- $root ---"
+      ls -la "$root" 2>&1 | head -n 20
+    done
+  } >> "$LOG_FILE" 2>/dev/null
+}
+
+status_app() {
+  if [ -f "$PID_FILE" ]; then
+    local pid
+    pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+    if check_process "$pid"; then
+      return 0
+    fi
+    rm -f "$PID_FILE"
+  fi
+  return 1
+}
+
+port_ready() {
+  [ -n "$PYTHON" ] || return 1
+  "$PYTHON" -c "import socket,sys; s=socket.socket(); s.settimeout(0.3); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1])))==0 else 1)" "$SERVICE_PORT" 2>/dev/null
+}
+wait_ready() {
+  local count=0
+  while [ "$count" -lt 20 ]; do
+    if [ -S "$SOCKET_PATH" ] && port_ready; then
+      return 0
+    fi
+    sleep 1
+    count=$((count + 1))
+  done
+  return 1
+}
+
+start_app() {
+  if status_app; then
+    return 0
+  fi
+
+  log_msg "Starting ${APPNAME} (port ${SERVICE_PORT})..."
+  cd "$APP_DIR" || fail "启动失败：应用目录不存在（${APP_DIR}）。"
+  [ -w "$APP_DIR" ] || fail "启动失败：应用目录不可写（${APP_DIR}），无法创建网关 Socket app.sock。"
+  [ -w "${TRIM_PKGVAR}" ] || fail "启动失败：数据目录不可写（${TRIM_PKGVAR}）。"
+
+  PYTHON="$(detect_python)" || fail "启动失败：未找到 Python 3.8 及以上的运行时（python3）。请在应用中心安装 Python 3 应用后重试。"
+  MAIN_PY="$(find_main)" || { dump_layout; fail "启动失败：在应用目录中找不到 host_main.py，请检查安装包是否完整。"; }
+  log_msg "Using python: $PYTHON ($("$PYTHON" -V 2>&1))"
+  log_msg "Main script: $MAIN_PY"
+
+  LANPUSH_NAS_MODE=1 \
+  LANPUSH_GATEWAY=1 \
+  LANPUSH_GATEWAY_PREFIX="$GATEWAY_PREFIX" \
+  LANPUSH_SOCKET="$SOCKET_PATH" \
+  LANPUSH_PORT="$SERVICE_PORT" \
+  LANPUSH_TOKEN="${wizard_token:-}" \
+    "$PYTHON" "$MAIN_PY" \
+      --gateway --socket "$SOCKET_PATH" --port "$SERVICE_PORT" --no-browser \
+      >> "$LOG_FILE" 2>&1 &
+  local pid=$!
+  echo "$pid" > "$PID_FILE"
+
+  if ! wait_ready; then
+    kill -TERM "$pid" 2>> "$LOG_FILE" || true
+    rm -f "$PID_FILE"
+    fail "启动失败：服务未在 20 秒内就绪，请查看应用日志。"
+  fi
+  log_msg "Started ${APPNAME} (pid ${pid})"
+}
+
+stop_app() {
+  log_msg "Stopping ${APPNAME}..."
+  if [ ! -f "$PID_FILE" ]; then
+    rm -f "$SOCKET_PATH"
+    return 0
+  fi
+
+  local pid
+  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+  if check_process "$pid"; then
+    kill -TERM "$pid" 2>> "$LOG_FILE" || true
+    local count=0
+    while check_process "$pid" && [ "$count" -lt 10 ]; do
+      sleep 1
+      count=$((count + 1))
+    done
+    if check_process "$pid"; then
+      kill -KILL "$pid" 2>> "$LOG_FILE" || true
+    fi
+  fi
+  rm -f "$PID_FILE" "$SOCKET_PATH"
+}
+
+case "$1" in
+  start)
+    start_app
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if status_app; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  *)
+    echo "Unknown command: $1" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+    ;;
+esac

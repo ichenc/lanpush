@@ -14,9 +14,10 @@
    ========================================================================== */
 :root {
   --font-scale: 1;
-  --blue: #007AFF;
-  --blue-press: #0062CC;
-  --blue-tint: rgba(0, 122, 255, 0.10);
+  --blue: #0066CC;
+  --blue-fill: #0066CC;
+  --blue-press: #0052A3;
+  --blue-tint: rgba(0, 102, 204, 0.10);
   --green: #34C759;
   --green-text: #1E7D3A;
   --green-tint: rgba(52, 199, 89, 0.12);
@@ -24,6 +25,7 @@
   --orange-text: #A85400;
   --orange-tint: rgba(255, 149, 0, 0.12);
   --red: #FF3B30;
+  --red-fill: #D93025;
   --red-text: #C61B14;
   --red-tint: rgba(255, 59, 48, 0.10);
   --purple: #AF52DE;
@@ -37,7 +39,7 @@
   --bg-fill-strong: rgba(118, 118, 128, 0.14);
   --label: #1C1C1E;
   --label-secondary: #636366;
-  --label-tertiary: #8A8A8E;
+  --label-tertiary: #6E6E73;
   --separator: rgba(60, 60, 67, 0.13);
   --separator-strong: rgba(60, 60, 67, 0.22);
   --glass-bg: rgba(255, 255, 255, 0.72);
@@ -52,7 +54,8 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --blue: #0A84FF;
-    --blue-press: #0070E0;
+    --blue-fill: #0A63D6;
+    --blue-press: #0954B8;
     --blue-tint: rgba(10, 132, 255, 0.18);
     --green: #30D158;
     --green-text: #30D158;
@@ -61,6 +64,7 @@
     --orange-text: #FF9F0A;
     --orange-tint: rgba(255, 159, 10, 0.16);
     --red: #FF453A;
+    --red-fill: #C9291E;
     --red-text: #FF6961;
     --red-tint: rgba(255, 69, 58, 0.16);
     --purple: #BF5AF2;
@@ -73,7 +77,7 @@
     --bg-fill-strong: rgba(118, 118, 128, 0.30);
     --label: #FFFFFF;
     --label-secondary: #A1A1A6;
-    --label-tertiary: #8E8E93;
+    --label-tertiary: #A1A1A6;
     --separator: rgba(84, 84, 88, 0.48);
     --separator-strong: rgba(84, 84, 88, 0.70);
     --glass-bg: rgba(30, 30, 32, 0.72);
@@ -87,7 +91,8 @@
 }
 :root[data-theme="dark"] {
   --blue: #0A84FF;
-  --blue-press: #0070E0;
+  --blue-fill: #0A63D6;
+  --blue-press: #0954B8;
   --blue-tint: rgba(10, 132, 255, 0.18);
   --green: #30D158;
   --green-text: #30D158;
@@ -96,6 +101,7 @@
   --orange-text: #FF9F0A;
   --orange-tint: rgba(255, 159, 10, 0.16);
   --red: #FF453A;
+  --red-fill: #C9291E;
   --red-text: #FF6961;
   --red-tint: rgba(255, 69, 58, 0.16);
   --purple: #BF5AF2;
@@ -108,7 +114,7 @@
   --bg-fill-strong: rgba(118, 118, 128, 0.30);
   --label: #FFFFFF;
   --label-secondary: #A1A1A6;
-  --label-tertiary: #8E8E93;
+  --label-tertiary: #A1A1A6;
   --separator: rgba(84, 84, 88, 0.48);
   --separator-strong: rgba(84, 84, 88, 0.70);
   --glass-bg: rgba(30, 30, 32, 0.72);
@@ -187,7 +193,7 @@ button:disabled { cursor: not-allowed; }
 }
 .icon-btn:hover { background: var(--bg-fill); }
 .icon-btn:active, .pressable:active { transform: scale(0.97); }
-.icon-btn.sm { width: 34px; height: 34px; border-radius: 9px; }
+.icon-btn.sm { width: 36px; height: 36px; border-radius: 9px; }
 .spacer { flex: 1 1 auto; }
 .status-pill {
   display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px;
@@ -213,7 +219,7 @@ button:disabled { cursor: not-allowed; }
 }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.92) translateY(-6px); } to { opacity: 1; transform: none; } }
 .menu-item {
-  width: 100%; min-height: 40px; padding: 0 12px; border-radius: 9px;
+  width: 100%; min-height: 44px; padding: 0 12px; border-radius: 9px;
   display: flex; align-items: center; gap: 10px; text-align: left; font-size: 0.9375rem;
   transition: background 120ms ease, transform 100ms ease-out;
 }
@@ -243,13 +249,16 @@ button:disabled { cursor: not-allowed; }
 .nav-btn + .nav-btn { margin-top: 2px; }
 .nav-btn:hover { background: var(--bg-fill); }
 .nav-btn:active { transform: scale(0.98); }
-.nav-btn[aria-selected="true"] { background: var(--blue); color: #fff; font-weight: 600; }
+.nav-btn[aria-selected="true"] { background: var(--blue-fill); color: #fff; font-weight: 600; }
 .nav-btn svg { flex: 0 0 auto; }
 .nav-count { margin-left: auto; font-size: 0.75rem; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--bg-fill-strong); color: var(--label-secondary); }
 .nav-btn[aria-selected="true"] .nav-count { background: rgba(255,255,255,0.22); color: #fff; }
 .nav-count.warn { background: var(--orange-tint); color: var(--orange-text); }
 .nav-btn[aria-selected="true"] .nav-count.warn { background: rgba(255,255,255,0.22); color: #fff; }
-.sidebar-foot { margin-top: auto; padding: 10px 6px 2px; border-top: 1px solid var(--separator); }
+.sidebar-foot {
+  margin-top: auto; padding: 10px 6px 2px; border-top: 1px solid var(--separator);
+  position: sticky; bottom: 0; z-index: 2; background: var(--bg-primary);
+}
 .host-card { padding: 10px; border-radius: 11px; background: var(--bg-fill); }
 .host-row { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--label-secondary); }
 .host-row + .host-row { margin-top: 5px; }
@@ -297,7 +306,7 @@ a.side-link { text-decoration: none; }
 .group-title { font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
 .group-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
 .text-btn {
-  min-height: 32px; padding: 0 9px; border-radius: 8px; color: var(--blue);
+  min-height: 36px; padding: 0 9px; border-radius: 8px; color: var(--blue);
   font-size: 0.8125rem; font-weight: 500; white-space: nowrap;
   transition: background 120ms ease, transform 100ms ease-out;
 }
@@ -324,8 +333,8 @@ a.side-link { text-decoration: none; }
   grid-template-rows: minmax(0, 1.16fr) minmax(0, 0.84fr);
   gap: 12px;
 }
-.compose-grid > .group { min-height: 0; }
-.compose-grid .group-body { overflow: hidden; padding: 10px 12px; }
+.compose-grid > .group { min-height: 0; overflow-y: auto; }
+.compose-grid .group-body { overflow-y: auto; overflow-x: hidden; padding: 10px 12px; }
 .compose-grid .group-body.flush { padding: 0; }
 .compose-grid .row-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 7px 6px; }
 .compose-grid .group-foot { padding: 6px 12px; }
@@ -380,7 +389,7 @@ a.side-link { text-decoration: none; }
   transform: translateX(calc(var(--seg-index, 0) * 100%));
   transition: transform 320ms var(--ease-spring); z-index: -1;
 }
-.mini-seg .seg-btn { min-height: 28px; padding: 0 8px; font-size: 0.75rem; border-radius: 7px; color: var(--label-secondary); white-space: nowrap; }
+.mini-seg .seg-btn { min-height: 32px; padding: 0 8px; font-size: 0.75rem; border-radius: 7px; color: var(--label-secondary); white-space: nowrap; }
 .mini-seg .seg-btn[aria-checked="true"], .mini-seg .seg-btn[aria-selected="true"] { color: var(--label); font-weight: 600; }
 
 /* 通用进度条：transform-only，弹簧感 */
@@ -402,7 +411,7 @@ a.side-link { text-decoration: none; }
   transition: background 140ms ease, border-color 140ms ease, transform 100ms ease-out;
 }
 .check:active { transform: scale(0.9); }
-.check:checked { background: var(--blue); border-color: var(--blue); }
+.check:checked { background: var(--blue-fill); border-color: var(--blue-fill); }
 .check:checked::after {
   content: ""; position: absolute; left: 5px; top: 2px; width: 5px; height: 9px;
   border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
@@ -442,6 +451,7 @@ a.side-link { text-decoration: none; }
 .badge.done { background: var(--green-tint); color: var(--green-text); }
 .badge.partial { background: var(--orange-tint); color: var(--orange-text); }
 .badge.failed, .badge.cancelled { background: var(--red-tint); color: var(--red-text); }
+.badge.skipped { background: var(--bg-fill-strong); color: var(--label-secondary); }
 
 /* 表单与分段控件 */
 .field { padding: 10px 13px; min-width: 0; }
@@ -480,19 +490,20 @@ a.side-link { text-decoration: none; }
 .seg-btn[aria-selected="true"], .seg-btn[aria-checked="true"] { color: var(--label); font-weight: 600; }
 
 /* 分发选项：两列字段 + 底部主 CTA */
-.options-fields { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); flex: 0 0 auto; }
+.options-fields { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); flex: 0 0 auto; min-height: 0; }
+.options-fields .field, .options-fields .input, .options-fields .segmented { flex: 0 0 auto; }
 .options-fields .field + .field { border-top: 0; border-left: 1px solid var(--separator); }
-.options-cta { flex: 1 1 auto; min-height: 0; padding: 8px 13px 10px; display: flex; flex-direction: column; justify-content: flex-end; }
+.options-cta { flex: 0 0 auto; min-height: 92px; padding: 8px 13px 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; }
 .compose-summary {
-  display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: auto;
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 0; flex: 0 0 auto;
   padding: 7px 10px; border-radius: 9px; background: var(--bg-tertiary);
   font-size: 0.75rem; color: var(--label-secondary);
 }
 .compose-summary b { color: var(--label); font-weight: 600; font-variant-numeric: tabular-nums; }
 .compose-summary .cs-sep { width: 1px; height: 12px; background: var(--separator-strong); }
 .primary-btn {
-  width: 100%; min-height: 44px; border-radius: 11px; margin-top: 8px;
-  background: var(--blue); color: #fff; font-size: 0.9375rem; font-weight: 600;
+  width: 100%; min-height: 44px; border-radius: 11px; margin-top: 8px; flex: 0 0 auto;
+  background: var(--blue-fill); color: #fff; font-size: 0.9375rem; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   box-shadow: 0 2px 10px rgba(0, 122, 255, 0.22);
   transition: background 140ms ease, transform 100ms ease-out, box-shadow 140ms ease;
@@ -597,7 +608,7 @@ a.side-link { text-decoration: none; }
 .dev-card-meta div { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .dev-card-meta b { color: var(--label); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dev-card-actions { margin-top: 10px; display: flex; align-items: center; gap: 6px; }
-.dev-card-actions .text-btn { min-height: 30px; padding: 0 8px; font-size: 0.75rem; }
+.dev-card-actions .text-btn { min-height: 32px; padding: 0 8px; font-size: 0.75rem; }
 
 /* F19 版本与升级 */
 .upgrade-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 14px; align-items: start; }
@@ -685,9 +696,9 @@ a.side-link { text-decoration: none; }
 }
 .alert-btn:hover { background: var(--bg-fill-strong); }
 .alert-btn:active { transform: scale(0.97); }
-.alert-btn.primary { background: var(--blue); color: #fff; }
+.alert-btn.primary { background: var(--blue-fill); color: #fff; }
 .alert-btn.primary:hover { background: var(--blue-press); }
-.alert-btn.destructive { background: var(--red); color: #fff; }
+.alert-btn.destructive { background: var(--red-fill); color: #fff; }
 .alert-btn.destructive:hover { filter: brightness(0.93); }
 
 /* Toast */
@@ -705,19 +716,28 @@ a.side-link { text-decoration: none; }
 @keyframes toast-out { to { opacity: 0; transform: translateY(6px) scale(0.97); } }
 
 /* ---------- 响应式：按可用宽度（size class）切换 ---------- */
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   #view-compose.active { height: auto; display: block; }
   .compose-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
   .compose-grid > .group { min-height: 260px; }
   .compose-grid .row-list { max-height: 260px; }
 }
-@media (max-height: 760px) and (min-width: 1081px) {
+@media (max-height: 800px) and (min-width: 1181px) {
   .content { padding: 12px 18px 16px; }
   #view-compose .view-head { margin-bottom: 8px; }
-  .compose-grid { gap: 9px; grid-template-rows: minmax(0, 1.12fr) minmax(0, 0.88fr); }
+  /* 行高设下限：避免「分发选项」被压扁后字段与摘要行重叠 */
+  .compose-grid { gap: 9px; grid-template-rows: minmax(210px, 1.12fr) minmax(200px, 0.88fr); }
+  /* 低高度下侧边栏已有同样的摘要，卡片内不再重复占位 */
+  .compose-summary { display: none; }
+  .options-cta { min-height: 0; }
   .drop { padding: 6px 10px; }
   .drop p { display: none; }
   .group-foot { display: none; }
+}
+@media (max-height: 660px) and (min-width: 1181px) {
+  .compose-grid { grid-template-rows: minmax(170px, 1.1fr) minmax(160px, 0.9fr); }
+  .group-head { min-height: 38px; }
+  .view-head h1 { font-size: 1.375rem; }
 }
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
@@ -728,7 +748,7 @@ a.side-link { text-decoration: none; }
   .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .upgrade-grid { grid-template-columns: minmax(0, 1fr); }
   .tabbar {
-    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0;
     z-index: 50; padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--separator);
     background: var(--glass-bg);
@@ -780,6 +800,10 @@ a.side-link { text-decoration: none; }
   .group, .task-card, .hist-group, .dev-card, .stat-tile { box-shadow: 0 0 0 1.5px var(--label); }
   .badge { border: 1px solid currentColor; }
 }
+/* 飞牛 NAS / Linux 主控：无 Windows 本地文件夹入口 */
+.nas-only { display: none; }
+.nas-mode .nas-only { display: inline; }
+.nas-mode .open-repo-only { display: none !important; }
 </style>
 </head>
 <body>
@@ -808,6 +832,7 @@ a.side-link { text-decoration: none; }
   <div class="spacer"></div>
   <div class="status-pill" role="status" aria-live="polite">
     <span class="status-dot" id="dot"></span><span id="onlineTxt" class="tabular">在线 -/-</span>
+    <span class="badge warn" id="authWarn" hidden title="当前未启用访问令牌，请仅在可信内网使用控制台">未启用令牌</span>
   </div>
   <button class="icon-btn" id="themeBtn" onclick="cycleTheme()" aria-label="切换外观" title="切换外观：自动 / 浅色 / 深色"></button>
   <div class="menu-anchor">
@@ -815,7 +840,7 @@ a.side-link { text-decoration: none; }
       <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>
     </button>
     <div class="popover" id="menu" role="menu" hidden>
-      <button class="menu-item" role="menuitem" onclick="openRepo()">
+      <button class="menu-item open-repo-only" role="menuitem" onclick="openRepo()">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.8 4.2h4.2l1.3 1.6h7v6.8H1.8z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
         打开文件仓库
       </button>
@@ -828,6 +853,7 @@ a.side-link { text-decoration: none; }
       <button class="menu-item" role="menuitem" onclick="cycleFontScale()">文字大小：<span id="fontScaleLabel">标准</span></button>
       <button class="menu-item" role="menuitem" onclick="askClearProgress()">清空本次进度</button>
       <button class="menu-item danger" role="menuitem" onclick="askClearHistory()">清空分发历史…</button>
+      <button class="menu-item" role="menuitem" onclick="askForgetStale()">清理 30 天离线设备…</button>
       <div class="menu-sep"></div>
       <button class="menu-item danger" role="menuitem" onclick="askShutdown()">退出主控端…</button>
     </div>
@@ -857,10 +883,6 @@ a.side-link { text-decoration: none; }
         设备清单
         <span class="nav-count" id="navDevCount">0</span>
       </button>
-      <button class="nav-btn" data-view="upgrade" aria-selected="false">
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14.8V4.2m0 0L5.8 7.4M9 4.2l3.2 3.2M3.2 15.5h11.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        版本与升级
-        <span class="nav-count warn" id="navUpgradeCount" hidden>0</span>
       </button>
     </div>
     <div class="sidebar-foot">
@@ -895,7 +917,6 @@ a.side-link { text-decoration: none; }
           <div class="view-actions">
             <span class="badge on" id="composeOnlineBadge">在线 -/-</span>
             <span class="badge" id="composeRateBadge">在线率 -%</span>
-            <button class="badge warn badge-link" id="composeUpgradeBadge" onclick="showView('upgrade')" hidden>待升级 0 台</button>
             <span class="badge" id="repoBadge">仓库 0 项</span>
           </div>
         </div>
@@ -906,7 +927,7 @@ a.side-link { text-decoration: none; }
               <span class="group-title">待分发内容</span>
               <span class="t-cap secondary" id="fileSelCount">已选 0 项</span>
               <div class="group-actions">
-                <button class="text-btn" onclick="openRepo()">打开文件夹</button>
+                <button class="text-btn open-repo-only" onclick="openRepo()">打开文件夹</button>
                 <button class="text-btn muted" onclick="refreshRepo()">刷新</button>
               </div>
             </div>
@@ -918,7 +939,7 @@ a.side-link { text-decoration: none; }
                   </div>
                   <div class="drop-copy">
                     <strong>将文件拖到这里，或点击浏览</strong>
-                    <p>支持多选与大文件 · 文件夹请点右上角「打开文件夹」放入仓库</p>
+                    <p>支持多选与大文件 · <span class="open-repo-only">文件夹请点右上角「打开文件夹」放入仓库</span><span class="nas-only">文件夹请用飞牛文件管理 / SMB 放入待分发目录</span></p>
                   </div>
                   <input type="file" id="picker" multiple class="sr-only" aria-label="选择文件">
                 </div>
@@ -961,11 +982,10 @@ a.side-link { text-decoration: none; }
                   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4.7" stroke="currentColor" stroke-width="1.5"/><path d="m10.6 10.6 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                   <input class="mini-search" type="search" id="devSearch" placeholder="搜索电脑名 / IP" aria-label="搜索设备">
                 </div>
-                <div class="mini-seg" id="devFilterSeg" role="radiogroup" aria-label="筛选设备" style="--seg-count:3;--seg-index:0">
+                <div class="mini-seg" id="devFilterSeg" role="radiogroup" aria-label="筛选设备" style="--seg-count:2;--seg-index:0">
                   <div class="thumb" aria-hidden="true"></div>
                   <button class="seg-btn" role="radio" aria-checked="true" data-dfilter="all" onclick="setDevFilter('all')">全部</button>
                   <button class="seg-btn" role="radio" aria-checked="false" data-dfilter="online" onclick="setDevFilter('online')">在线</button>
-                  <button class="seg-btn" role="radio" aria-checked="false" data-dfilter="upgrade" onclick="setDevFilter('upgrade')">待升级</button>
                 </div>
               </div>
               <div class="row-list" id="devs"></div>
@@ -1085,93 +1105,6 @@ a.side-link { text-decoration: none; }
         <div class="dev-grid" id="devGrid"></div>
       </section>
 
-      <!-- ========== 视图 5：版本与升级（F19 主控端远程更新被控端） ========== -->
-      <section class="view" id="view-upgrade" aria-label="版本与升级">
-        <div class="view-head">
-          <div>
-            <h1 class="t-title2">版本与升级</h1>
-            <p class="sub">发布新版 LANPush-Agent.exe，灰度或批量推送；离线设备上线后自动补发，失败自动回滚。</p>
-          </div>
-          <div class="view-actions">
-            <button class="secondary-btn" onclick="showUpgradeGuide()">升级原理与风险</button>
-          </div>
-        </div>
-
-        <div class="upgrade-grid">
-          <!-- 左列：升级包 + 升级控制 -->
-          <div class="column" style="display:grid;gap:14px">
-            <div class="release-banner" id="releaseBanner"></div>
-            <div class="group">
-              <div class="group-head"><span class="group-title">推送升级</span><span class="t-cap secondary" style="margin-left:auto">离线设备上线后自动补发</span></div>
-              <div class="field">
-                <div class="field-head"><span class="field-label">升级范围</span></div>
-                <div class="segmented" id="upgradeScopeSeg" role="radiogroup" aria-label="升级范围" style="--seg-count:3;--seg-index:0">
-                  <div class="thumb" aria-hidden="true"></div>
-                  <button class="seg-btn" role="radio" aria-checked="true" data-scope="outdated" onclick="setUpgradeScope('outdated')">仅待升级</button>
-                  <button class="seg-btn" role="radio" aria-checked="false" data-scope="all" onclick="setUpgradeScope('all')">全部设备</button>
-                  <button class="seg-btn" role="radio" aria-checked="false" data-scope="manual" onclick="setUpgradeScope('manual')">手动勾选</button>
-                </div>
-              </div>
-              <div class="field">
-                <div class="field-head"><span class="field-label">灰度策略</span><span class="t-cap secondary" id="canaryHint">按设备数分批，降低全网风险</span></div>
-                <div class="segmented" id="upgradeRolloutSeg" role="radiogroup" aria-label="灰度策略" style="--seg-count:3;--seg-index:0">
-                  <div class="thumb" aria-hidden="true"></div>
-                  <button class="seg-btn" role="radio" aria-checked="true" data-rollout="canary20" onclick="setUpgradeRollout('canary20')">先升 20%</button>
-                  <button class="seg-btn" role="radio" aria-checked="false" data-rollout="canary50" onclick="setUpgradeRollout('canary50')">先升 50%</button>
-                  <button class="seg-btn" role="radio" aria-checked="false" data-rollout="all" onclick="setUpgradeRollout('all')">一次性全部</button>
-                </div>
-              </div>
-              <div class="field" id="manualUpgradeBox" hidden>
-                <div class="field-head"><span class="field-label">选择设备</span><span class="t-cap secondary" id="upgradeSelHint">已选 0 台</span></div>
-                <div class="row-list" id="upgradeTargets" style="max-height:170px;overflow-y:auto"></div>
-              </div>
-              <div class="group-body" style="padding-top:8px">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                  <button class="primary-btn auto" id="pushUpgradeBtn" onclick="askPushUpgrade()">
-                    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14V4m0 0L5.5 7.5M9 4l3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    推送升级
-                  </button>
-                  <button class="secondary-btn" onclick="makeBootstrap()" title="为早于 v1.0.3、不支持远程升级的设备生成一次性人工替换包">
-                    生成升级引导包
-                  </button>
-                  <span class="t-foot secondary" id="upgradeSummary">-</span>
-                </div>
-                <div class="cta-note" id="upgradeTip" style="text-align:left"></div>
-                <div class="callout" id="legacyCallout" hidden>
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8 14.5 13H1.5L8 1.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v3.2M8 11.3h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-                  <span id="legacyText"></span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 右列：版本分布 + 流程 -->
-          <div class="column" style="display:grid;gap:14px">
-            <div class="group">
-              <div class="group-head"><span class="group-title">被控端版本分布</span><span class="t-cap secondary" style="margin-left:auto" id="verDistHint">-</span></div>
-              <div class="version-bars" id="versionBars"></div>
-            </div>
-            <div class="group">
-              <div class="group-head"><span class="group-title">自替换与回滚机制</span></div>
-              <div class="upgrade-steps">
-                <div class="upgrade-step"><span class="step-num">1</span><span><b>心跳下发</b>：主控在 /api/sync 返回中携带目标版本、下载地址与 SHA-256，离线设备上线后首个心跳即收到。</span></div>
-                <div class="upgrade-step"><span class="step-num">2</span><span><b>下载校验</b>：被控端下载新版到 data/.update/，校验 SHA-256 后备份旧 exe 为 .bak；data/ 下的机器 ID 不丢失。</span></div>
-                <div class="upgrade-step"><span class="step-num">3</span><span><b>退出替换</b>：独立助手等待旧进程退出后覆盖 exe 并重启；因 Windows 无法覆盖运行中的自身，这一步必须在进程外完成。</span></div>
-                <div class="upgrade-step"><span class="step-num">4</span><span><b>超时回滚</b>：若 60 秒内未上报新版本心跳，助手自动恢复 .bak，避免设备失联。</span></div>
-              </div>
-              <div class="group-foot">企业环境请将 LANPush-Agent.exe 加入杀毒软件 / SmartScreen 白名单，或使用数字签名。</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="group" style="margin-top:14px">
-          <div class="group-head">
-            <span class="group-title">升级任务记录</span>
-            <span class="t-cap secondary" style="margin-left:auto" id="upgradeTaskHint">-</span>
-            <div class="group-actions"><button class="text-btn muted" onclick="manualRefresh()">刷新</button></div>
-          </div>
-          <div class="group-body flush" id="upgradeTasks"></div>
-        </div>
       </section>
 
     </div>
@@ -1196,9 +1129,6 @@ a.side-link { text-decoration: none; }
     <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
     设备
   </button>
-  <button class="tab-btn" data-view="upgrade" aria-selected="false">
-    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 14.8V4.2m0 0L5.8 7.4M9 4.2l3.2 3.2M3.2 15.5h11.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    升级
   </button>
 </nav>
 
@@ -1222,17 +1152,34 @@ a.side-link { text-decoration: none; }
    F16 在线率/最后在线统计 · F19 被控端版本管理与远程升级
    ========================================================================== */
 "use strict";
+/* 统一网关前缀与管理令牌：网关入口为 /app/lanpush，独立端口为 "" */
+var LP_PREFIX = (function () {
+  var m = (location.pathname || "").match(/^\/app\/[^/]+/);
+  return m ? m[0] : "";
+})();
+var LP_TOKEN = (function () {
+  var m = (location.search || "").match(/[?&]token=([^&]+)/);
+  if (!m) {
+    var c = (document.cookie || "").match(/(?:^|;\s*)lp_token=([^;]+)/);
+    return c ? decodeURIComponent(c[1]) : "";
+  }
+  return decodeURIComponent(m[1].replace(/\+/g, " "));
+})();
+function apiUrl(path) {
+  var u = LP_PREFIX + path;
+  if (!LP_TOKEN) return u;
+  return u + (u.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(LP_TOKEN);
+}
+function apiFetch(path, opts) { return fetch(apiUrl(path), opts); }
 var $ = function (id) { return document.getElementById(id); };
 var GITHUB_REPO = "https://github.com/ichenc/lanpush";
-var state = { agents: [], repo: [], tasks: [], history: [], host: {}, version: "", release: null, upgrades: [], stats: null };
+var state = { agents: [], repo: [], tasks: [], history: [], host: {}, version: "", stats: null };
 var ui = {
   view: "compose", selDev: new Set(), selFile: new Set(), policy: "auto",
   taskFilter: "all", collapsed: new Set(), histQuery: "", fileQuery: "", devQuery: "", devFilter: "all",
   live: false, busy: false, theme: "auto", fontScale: 1, notify: true,
-  upgradeScope: "outdated", upgradeRollout: "canary20", selUpgrade: new Set(),
-  pendingReleaseFile: null
 };
-var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "", upgrade: "", targets: "", banner: "" };
+var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "" };
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -1297,7 +1244,7 @@ function applyFontScale() {
   $("fontScaleLabel").textContent = ui.fontScale === 1 ? "标准" : (Math.round(ui.fontScale * 100) + "%");
 }
 function cycleFontScale() {
-  ui.fontScale = ui.fontScale === 1 ? 1.12 : (ui.fontScale === 1.12 ? 1.24 : 1);
+  ui.fontScale = ui.fontScale === 1 ? 1.15 : (ui.fontScale === 1.15 ? 1.32 : (ui.fontScale === 1.32 ? 1.5 : 1));
   try { localStorage.setItem("lp_scale", String(ui.fontScale)); } catch (e) {}
   applyFontScale();
 }
@@ -1310,7 +1257,7 @@ function toggleNotify() {
 }
 
 /* ---------- 导航 ---------- */
-var VIEWS = ["compose", "progress", "history", "devices", "upgrade"];
+var VIEWS = ["compose", "progress", "history", "devices"];
 function showView(v) {
   ui.view = v;
   VIEWS.forEach(function (name) { $("view-" + name).classList.toggle("active", name === v); });
@@ -1360,7 +1307,8 @@ function showAlert(title, body, confirmLabel, danger, action, wide) {
   $("alertConfirm").className = "alert-btn " + (danger ? "destructive" : "primary");
   alertAction = action;
   $("overlay").classList.add("show");
-  $("alertConfirm").focus();
+  // HIG alerts：默认焦点落在最不具破坏性的「取消」，避免误触清空/退出
+  $("alertCancel").focus();
 }
 function hideAlert() { $("overlay").classList.remove("show"); alertAction = null; }
 $("alertCancel").onclick = hideAlert;
@@ -1394,17 +1342,6 @@ function verCompare(x, y) {
     if (d) return d;
   }
   return 0;
-}
-function latestVersion(s) {
-  if (s.release && s.release.version) return s.release.version;
-  // 未发布升级包时，以在线设备中的最高版本作为「最新」，便于识别旧版设备
-  var best = "";
-  (s.agents || []).forEach(function (a) { if (a.ver && verCompare(a.ver, best) > 0) best = a.ver; });
-  return best;
-}
-function isOutdated(a, s) {
-  var latest = latestVersion(s);
-  return !!(latest && a.ver && verCompare(a.ver, latest) < 0);
 }
 
 /* ---------- 演示数据（仅在静态预览 / 未连接主控端时使用） ---------- */
@@ -1457,29 +1394,9 @@ function demoState() {
     });
   }
   var s = {
-    app: "LANPush", version: "1.0.2",
+    app: "LANPush", version: "1.1.0",
     host: { url: "http://192.168.1.100:8080", repo: "C:\\LANPush\\待分发", hostname: "主控电脑-DESKTOP" },
     agents: agents, repo: repo, tasks: [running, done], history: hist, defaultDir: "",
-    release: {
-      version: "1.0.3", size: 18.6 * 1024 * 1024,
-      sha256: "8f4e2c9a...c71b", uploadedAt: "2026-12-24 12:40",
-      notes: "优化心跳重连与断点续传；修复大文件夹刷新偶发卡顿；新增远程升级自替换与自动回滚。"
-    },
-    upgrades: [
-      { id: "U-DEMO-1", at: "12-24 12:42", version: "1.0.3", scope: "仅待升级 · 20% 灰度", status: "running",
-        rows: [
-          { aid: agents[4].id, name: agents[4].name, from: "1.0.1", status: "downloading", pct: 72, msg: "" },
-          { aid: agents[11].id, name: agents[11].name, from: "1.0.1", status: "restarting", pct: 100, msg: "等待新版本心跳" },
-          { aid: agents[18].id, name: agents[18].name, from: "1.0.1", status: "pending", pct: 0, msg: "离线，上线后补发" },
-          { aid: agents[0].id, name: agents[0].name, from: "1.0.2", status: "done", pct: 100, msg: "" }
-        ] },
-      { id: "U-DEMO-0", at: "12-20 09:15", version: "1.0.2", scope: "全部设备 · 一次性全部", status: "done",
-        rows: [
-          { aid: agents[0].id, name: agents[0].name, from: "1.0.1", status: "done", pct: 100, msg: "" },
-          { aid: agents[1].id, name: agents[1].name, from: "1.0.1", status: "done", pct: 100, msg: "" },
-          { aid: agents[2].id, name: agents[2].name, from: "1.0.1", status: "rolled_back", pct: 100, msg: "超时未上报心跳，已恢复旧版" }
-        ] }
-    ]
   };
   s.stats = computeStats(s);
   return s;
@@ -1504,7 +1421,6 @@ function tickDemo() {
     sigs.task = "";
     renderTasks();
   }
-  var u = state.upgrades && state.upgrades[0];
   if (u && u.status === "running") {
     u.rows.forEach(function (r) {
       if (r.status === "downloading") {
@@ -1518,27 +1434,39 @@ function tickDemo() {
     });
     if (u.rows.every(function (r) { return ["done", "rolled_back", "failed"].indexOf(r.status) >= 0; })) u.status = "done";
     state.stats = computeStats(state);
-    sigs.upgrade = ""; sigs.grid = ""; sigs.dev = "";
-    renderUpgrade(); renderStats(); renderDeviceGrid(); renderDevices(); renderChrome();
+    sigs.grid = ""; sigs.dev = "";
+    renderStats(); renderDeviceGrid(); renderDevices(); renderChrome();
   }
 }
 
 /* ---------- 状态轮询 ---------- */
 function poll() {
-  fetch("/api/state", { cache: "no-store" })
-    .then(function (r) { if (!r.ok) throw new Error("http"); return r.json(); })
+  apiFetch("/api/state", { cache: "no-store" })
+    .then(function (r) {
+      if (r.status === 401) {
+        $("dot").className = "status-dot";
+        $("onlineTxt").textContent = "需要访问授权";
+        $("tip").textContent = "请从飞牛应用中心打开 LANPush，或在地址栏追加 ?token=主控端访问令牌后刷新。";
+        $("tip").className = "cta-note bad";
+        throw new Error("auth");
+      }
+      if (!r.ok) throw new Error("http");
+      return r.json();
+    })
     .then(function (s) {
       ui.live = true;
       $("previewPill").hidden = true;
+      document.body.classList.toggle("nas-mode", !!s.nasMode);
       state = s;
       if (!state.stats) state.stats = computeStats(state);
       renderAll();
     })
-    .catch(function () {
+    .catch(function (e) {
+      if (e && e.message === "auth") return;
       if (!ui.live) startDemo();
       else {
         $("dot").className = "status-dot";
-        $("onlineTxt").textContent = "连接已断开";
+        $("onlineTxt").textContent = "连接已断开，正在重试";
       }
     });
 }
@@ -1556,16 +1484,10 @@ function renderChrome() {
   var st = state.stats || computeStats(state);
   $("onlineTxt").textContent = "在线 " + st.online + "/" + st.total;
   $("dot").className = "status-dot" + (st.online ? " on" : "");
+  if ($("authWarn")) $("authWarn").hidden = !state.directConsole;
   $("composeOnlineBadge").textContent = "在线 " + st.online + "/" + st.total;
   $("composeOnlineBadge").className = "badge " + (st.online ? "on" : "off");
   $("composeRateBadge").textContent = "在线率 " + st.rate + "%";
-  var outdated = (state.agents || []).filter(function (a) { return isOutdated(a, state); }).length;
-  var uc = $("navUpgradeCount");
-  uc.hidden = !outdated;
-  uc.textContent = String(outdated);
-  var cb = $("composeUpgradeBadge");
-  cb.hidden = !outdated;
-  cb.textContent = "待升级 " + outdated + " 台";
   $("navDevCount").textContent = String(st.total);
   $("navTaskCount").textContent = String((state.tasks || []).length);
   $("repoBadge").textContent = "仓库 " + (state.repo || []).length + " 项";
@@ -1631,7 +1553,6 @@ function renderDevices() {
   var shown = list.filter(function (a) {
     if (q && String(a.name || "").toLowerCase().indexOf(q) < 0 && String(a.ip || "").toLowerCase().indexOf(q) < 0) return false;
     if (ui.devFilter === "online" && !a.online) return false;
-    if (ui.devFilter === "upgrade" && !isOutdated(a, state)) return false;
     return true;
   });
   var sig = shown.map(function (a) { return [a.id, a.online, a.name, a.ip, a.freeText, a.ver, a.ago, ui.selDev.has(a.id)].join("~"); }).join("|");
@@ -1644,7 +1565,6 @@ function renderDevices() {
         var low = a.free > 0 && a.free < 10 * 1024 * 1024 * 1024;
         var sub = [a.ip || "-", a.freeText ? ("可用 " + a.freeText) : "", a.ver ? ("v" + a.ver) : ""].filter(Boolean).join(" · ");
         var trail = '<span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span>';
-        if (isOutdated(a, state)) trail += '<span class="badge warn" title="有新版本可推送">待升级</span>';
         if (low) trail += '<span class="badge warn" title="剩余空间不足 10 GB">空间低</span>';
         return '<label class="row-item' + (a.online ? "" : " off") + '">' +
           '<input class="check" type="checkbox" data-aid="' + esc(a.id) + '"' + (ui.selDev.has(a.id) ? " checked" : "") + '>' +
@@ -1778,12 +1698,13 @@ function renderHistory() {
     g.items.sort(function (x, y) { return (y.time || 0) - (x.time || 0); });
     var collapsed = ui.collapsed.has(g.aid);
     var rows = g.items.map(function (r) {
-      var ok = r.status === "done";
+      var kind = r.status === "done" ? "done" : (r.status === "skipped" ? "skipped" : "failed");
+      var label = kind === "done" ? "成功" : (kind === "skipped" ? "已跳过" : "失败");
       return '<tr>' +
         '<td class="hist-file" title="' + esc(r.file) + '">' + esc(r.file) + '</td>' +
         '<td class="hist-time tabular" title="' + esc(r.timeText || "") + '">' + esc(r.timeText || "-") + '</td>' +
         '<td class="hist-size tabular">' + (r.size ? fmt(r.size) : "-") + '</td>' +
-        '<td><span class="badge ' + (ok ? "done" : "failed") + '">' + (ok ? "成功" : "失败") + '</span></td></tr>';
+        '<td><span class="badge ' + kind + '">' + label + '</span></td></tr>';
     }).join("");
     return '<div class="hist-group' + (collapsed ? " collapsed" : "") + '">' +
       '<button class="hist-head" data-toggle="' + esc(g.aid) + '" aria-expanded="' + (!collapsed) + '">' +
@@ -1807,7 +1728,8 @@ function renderHistory() {
 function exportHistoryCSV() {
   var rows = [["电脑名", "文件", "时间", "大小(字节)", "结果"]];
   (state.history || []).forEach(function (r) {
-    rows.push([r.name || r.aid || "", r.file || "", r.timeText || "", r.size || 0, r.status === "done" ? "成功" : "失败"]);
+    rows.push([r.name || r.aid || "", r.file || "", r.timeText || "", r.size || 0,
+      r.status === "done" ? "成功" : (r.status === "skipped" ? "已跳过" : "失败")]);
   });
   var csv = "\ufeff" + rows.map(function (r) {
     return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(",");
@@ -1843,19 +1765,18 @@ function renderStats() {
 }
 function renderDeviceGrid() {
   var list = state.agents || [];
-  var sig = list.map(function (a) { return [a.id, a.online, a.name, a.ip, a.saveDir, a.freeText, a.ver, a.ago, isOutdated(a, state)].join("~"); }).join("|");
+  var sig = list.map(function (a) { return [a.id, a.online, a.name, a.ip, a.saveDir, a.freeText, a.ver, a.ago, a.autoStart, a.mem].join("~"); }).join("|");
   if (sig === sigs.grid) return;
   sigs.grid = sig;
   if (!list.length) {
     $("devGrid").innerHTML = emptyHtml("暂无设备", "运行被控端后会自动出现在这里。");
     return;
   }
-  var latest = latestVersion(state);
   $("devGrid").innerHTML = list.map(function (a) {
-    var old = isOutdated(a, state);
     var low = a.free > 0 && a.free < 10 * 1024 * 1024 * 1024;
     var verHtml = '<div><span>版本 / 最后在线</span><b>' + esc(a.ver || "-") + ' · ' + esc(agoText(a.ago)) + '</b></div>';
-    if (old) verHtml += '<div><span>升级状态</span><b style="color:var(--orange-text)">待升级 → v' + esc(latest) + '</b></div>';
+    verHtml += '<div><span>开机自启</span><b' + (a.autoStart ? '' : ' style="color:var(--label-secondary)"') + '>' +
+      (a.autoStart ? "已开启" : "未开启") + (a.mem ? " · 内存 " + esc(String(a.mem)) + " MB" : "") + '</b></div>';
     return '<div class="dev-card' + (a.online ? "" : " off") + '">' +
       '<div class="dev-card-top"><div class="dev-avatar">' + ICON_MONITOR + '</div>' +
       '<div style="min-width:0;flex:1"><div class="dev-card-name" title="' + esc(a.name) + '">' + esc(a.name || a.id) + '</div>' +
@@ -1866,288 +1787,14 @@ function renderDeviceGrid() {
       '<div><span>可用空间</span><b' + (low ? ' style="color:var(--orange-text)"' : '') + '>' + esc(a.freeText || "-") + (low ? " · 不足" : "") + '</b></div>' +
       verHtml +
       '</div>' +
-      (old ? '<div class="dev-card-actions"><button class="text-btn" data-upgrade-one="' + esc(a.id) + '">升级到 v' + esc(latest) + '</button></div>' : '') +
       '</div>';
   }).join("");
-  $("devGrid").querySelectorAll("[data-upgrade-one]").forEach(function (b) {
-    b.onclick = function () { askPushUpgrade([b.dataset.upgradeOne]); };
-  });
 }
 
 /* F19 版本与升级 */
-function releaseBannerHtml(rel) {
-  var icon = '<button type="button" class="rel-icon" onclick="pickReleaseFile()" title="点击选择新版 LANPush-Agent.exe" aria-label="点击上传新版被控端 exe">' +
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.8 8.2M12 4l4.2 4.2M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
-  var main = rel
-    ? '<div class="rel-main"><h2>当前升级包 · LANPush-Agent v' + esc(rel.version) + '</h2>' +
-      '<p>' + esc(rel.notes || "主控端已就绪的新版被控端安装包") + '</p>' +
-      '<div class="release-meta"><span class="badge tabular">' + fmt(rel.size) + '</span>' +
-      '<span class="badge tabular">发布于 ' + esc(rel.uploadedAt || "-") + '</span></div>' +
-      '<div class="sha"><b>SHA-256</b> ' + esc(rel.sha256 || "-") + '</div></div>'
-    : '<div class="rel-main"><h2>尚未发布升级包</h2><p>点击左侧上传图标选择新版 LANPush-Agent.exe，填写版本号后点「发布新版本 exe」；主控端将自动计算 SHA-256 并在心跳中下发更新。</p></div>';
-  var f = ui.pendingReleaseFile;
-  var actions = '<div class="release-actions">' +
-      '<input class="input" id="releaseVer" placeholder="版本号 如 1.0.4" aria-label="新版本号" style="min-height:34px;font-size:0.8125rem">' +
-      '<button class="primary-btn auto" style="width:100%" onclick="publishRelease()">发布新版本 exe</button>' +
-      '<div class="release-file-label" title="' + esc(f ? f.name : "") + '">' +
-        (f ? "已选 " + esc(f.name) + "（" + fmt(f.size) + "）" : "尚未选择 exe 文件") + '</div></div>' +
-      '<input type="file" id="relPicker" accept=".exe" class="sr-only" aria-label="选择新版被控端 exe">';
-  return icon + main + actions;
-}
-function renderUpgrade() {
-  var rel = state.release;
-  var f = ui.pendingReleaseFile;
-  var bSig = JSON.stringify(rel || null) + "|" + (f ? f.name + f.size : "");
-  if (bSig !== sigs.banner) {
-    sigs.banner = bSig;
-    $("releaseBanner").innerHTML = releaseBannerHtml(rel);
-    var rp = $("relPicker");
-    if (rp) rp.onchange = function () { if (rp.files.length) selectReleaseFile(rp.files[0]); rp.value = ""; };
-  }
-
-  var agents = state.agents || [], latest = latestVersion(state);
-  var hasRel = !!(rel && rel.version);
-  var buckets = {};
-  agents.forEach(function (a) { var v = a.ver || "未知"; buckets[v] = (buckets[v] || 0) + 1; });
-  var keys = Object.keys(buckets).sort(function (x, y) { return verCompare(y, x); });
-  var outdated = agents.filter(function (a) { return isOutdated(a, state); }).length;
-  $("verDistHint").textContent = agents.length + " 台 · " + keys.length + " 个版本" +
-    (hasRel ? (outdated ? (" · " + outdated + " 台待升级") : " · 全部最新")
-            : (outdated ? (" · " + outdated + " 台低于最新 v" + latest) : (agents.length ? " · 暂无可比较版本" : " · 未发布升级包")));
-  $("versionBars").innerHTML = keys.map(function (v) {
-    var pct = agents.length ? Math.round(buckets[v] / agents.length * 100) : 0;
-    var isLatest = v === latest;
-    return '<div class="vb-row"><span class="tabular" style="font-weight:600">v' + esc(v) + '</span>' +
-      '<span class="bar' + (isLatest ? " ok" : " partial") + '"><i style="transform:scaleX(' + (pct / 100).toFixed(3) + ')"></i></span>' +
-      '<span class="tabular secondary" style="text-align:right">' + buckets[v] + ' 台</span></div>';
-  }).join("") + '<div class="vb-total">' + (hasRel
-      ? ("最新目标版本 v" + esc(latest) + "；旧版设备可通过心跳自动补发升级。")
-      : (latest ? ("当前设备最高版本 v" + esc(latest) + "；发布升级包后可推送给旧版设备。") : "暂无被控端版本数据。")) + '</div>';
-
-  var targets = upgradeTargets();
-  var pct = ui.upgradeRollout === "canary20" ? 20 : (ui.upgradeRollout === "canary50" ? 50 : 100);
-  var count = ui.upgradeScope === "manual" ? ui.selUpgrade.size : Math.max(1, Math.ceil(targets.length * pct / 100));
-  $("upgradeSummary").textContent = rel ? ("目标 v" + rel.version + " · 预计本批推送 " + Math.min(count, targets.length || count) + " / " + targets.length + " 台") : "请先上传并发布升级包";
-  $("pushUpgradeBtn").disabled = !rel || !targets.length;
-
-  // 版本过旧的设备无法被远程升级，单独提示，避免用户干等
-  var legacyList = (state.agents || []).filter(function (a) { return a.canUpgrade === false; });
-  var legacyTargets = targets.filter(function (a) { return a.canUpgrade === false; });
-  $("legacyCallout").hidden = !legacyList.length;
-  if (legacyList.length) {
-    $("legacyText").textContent = legacyTargets.length
-      ? ("本批有 " + legacyTargets.length + " 台设备版本低于 v1.0.3，不支持远程升级（推送后显示「版本过低」）。请用「生成升级引导包」通过普通分发给它们替换一次 exe。")
-      : ("有 " + legacyList.length + " 台设备版本低于 v1.0.3，无法被远程升级。请用「生成升级引导包」通过普通分发给它们替换一次 exe。");
-  }
-  $("manualUpgradeBox").hidden = ui.upgradeScope !== "manual";
-  $("upgradeSelHint").textContent = "已选 " + ui.selUpgrade.size + " 台";
-  var tSig = ui.upgradeScope + "|" + ui.selUpgrade.size + "|" + agents.map(function (a) { return a.id + a.ver; }).join(",");
-  if (tSig !== sigs.targets) {
-    sigs.targets = tSig;
-    $("upgradeTargets").innerHTML = agents.map(function (a) {
-      var legacy = a.canUpgrade === false;
-      return '<label class="row-item' + (a.online ? "" : " off") + '">' +
-        '<input class="check" type="checkbox" data-uid="' + esc(a.id) + '"' + (ui.selUpgrade.has(a.id) ? " checked" : "") + '>' +
-        '<span class="row-icon" style="color:var(--label-secondary)">' + ICON_MONITOR + '</span>' +
-        '<span class="row-main"><span class="row-title">' + esc(a.name || a.id) + '</span><span class="row-sub tabular">v' + esc(a.ver || "-") + ' · ' + esc(agoText(a.ago)) + '</span></span>' +
-        '<span class="row-trail"><span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span>' +
-        (legacy ? '<span class="badge warn" title="该版本早于 v1.0.3，不支持远程升级，需人工替换一次 exe">需人工升级</span>' : '') +
-        '</span></label>';
-    }).join("");
-    $("upgradeTargets").querySelectorAll("input[data-uid]").forEach(function (inp) {
-      inp.onchange = function () {
-        if (inp.checked) ui.selUpgrade.add(inp.dataset.uid); else ui.selUpgrade.delete(inp.dataset.uid);
-        sigs.targets = ""; sigs.upgrade = "";
-        renderUpgrade();
-      };
-    });
-  }
-
-  var ups = state.upgrades || [];
-  var uSig = JSON.stringify(ups);
-  if (uSig !== sigs.upgrade) {
-    sigs.upgrade = uSig;
-    $("upgradeTaskHint").textContent = ups.length ? (ups.length + " 次推送") : "暂无升级记录";
-    $("upgradeTasks").innerHTML = ups.length ? ups.map(function (u) {
-      var rows = u.rows.map(function (r) {
-        var st = { pending: "等待中", downloading: "下载中", restarting: "等待重启", done: "已升级",
-                   rolled_back: "已回滚", failed: "失败", unsupported: "版本过低" }[r.status] || r.status;
-        var cls = { done: "done", rolled_back: "partial", failed: "failed", downloading: "running",
-                    restarting: "running", unsupported: "warn" }[r.status] || "";
-        return '<tr><td style="font-weight:600">' + esc(r.name || r.aid) + '</td>' +
-          '<td class="tabular secondary">v' + esc(r.from || "-") + ' → v' + esc(u.version) + '</td>' +
-          '<td><div class="upgrade-inline"><span class="bar' + (r.status === "done" ? " ok" : (cls === "partial" ? " partial" : (cls === "failed" ? " bad" : ""))) + '"><i style="transform:scaleX(' + ((r.pct || 0) / 100).toFixed(3) + ')"></i></span>' +
-          '<span class="tabular secondary" style="min-width:32px">' + (r.pct || 0) + '%</span></div></td>' +
-          '<td><span class="badge ' + cls + '">' + esc(st) + '</span></td>' +
-          '<td class="secondary">' + esc(r.msg || "") + '</td></tr>';
-      }).join("");
-      return '<div style="border-bottom:1px solid var(--separator)">' +
-        '<div class="task-head"><span class="task-title tabular">' + esc(u.at || "") + '</span>' +
-        '<span class="badge ' + (u.status === "running" ? "running" : "done") + '">' + (u.status === "running" ? "进行中" : "已结束") + '</span>' +
-        '<span class="task-meta">v' + esc(u.version) + ' · ' + esc(u.scope || "") + '</span>' +
-        '<span class="spacer"></span><span class="task-meta tabular">' + u.rows.length + ' 台</span></div>' +
-        '<table class="upgrade-table"><thead><tr><th style="width:170px">设备</th><th style="width:140px">版本</th><th>进度</th><th style="width:100px">状态</th><th>说明</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-    }).join("") : emptyHtml("还没有升级记录", "发布新版被控端并点击「推送升级」后，每台设备的下载、重启与回滚状态会显示在这里。");
-  }
-}
-function upgradeTargets() {
-  var agents = state.agents || [];
-  if (ui.upgradeScope === "manual") return agents.filter(function (a) { return ui.selUpgrade.has(a.id); });
-  if (ui.upgradeScope === "all") return agents.slice();
-  return agents.filter(function (a) { return isOutdated(a, state); });
-}
-function setUpgradeScope(v) {
-  ui.upgradeScope = v;
-  $("upgradeScopeSeg").style.setProperty("--seg-index", ["outdated", "all", "manual"].indexOf(v));
-  $("upgradeScopeSeg").querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.scope === v)); });
-  sigs.upgrade = "";
-  renderUpgrade();
-}
-function setUpgradeRollout(v) {
-  ui.upgradeRollout = v;
-  $("upgradeRolloutSeg").style.setProperty("--seg-index", ["canary20", "canary50", "all"].indexOf(v));
-  $("upgradeRolloutSeg").querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.rollout === v)); });
-  sigs.upgrade = "";
-  renderUpgrade();
-}
-function pickReleaseFile() {
-  var rp = $("relPicker");
-  if (rp) rp.click();
-}
-function selectReleaseFile(file) {
-  ui.pendingReleaseFile = file;
-  var vf = $("releaseVer");
-  var val = vf ? vf.value.trim() : "";
-  if (!val) {
-    var m = file.name.match(/(\d+(?:\.\d+){1,3})/);
-    if (m) val = m[1];
-  }
-  sigs.banner = "";
-  renderUpgrade();
-  var nf = $("releaseVer");
-  if (nf && val) nf.value = val;
-  $("upgradeTip").textContent = "已选择 " + file.name + "（" + fmt(file.size) + "），请确认版本号后点「发布新版本 exe」。";
-}
-function publishRelease() {
-  var f = ui.pendingReleaseFile;
-  if (!f) {
-    $("upgradeTip").textContent = "请先点击左侧上传图标选择新版 LANPush-Agent.exe";
-    toast("请先点击上传图标选择 exe 文件", "bad");
-    pickReleaseFile();
-    return;
-  }
-  uploadRelease(f);
-}
-function uploadRelease(file) {
-  var ver = ($("releaseVer") && $("releaseVer").value.trim()) || "";
-  if (!ver) {
-    var m = file.name.match(/(\d+(?:\.\d+){1,3})/);
-    if (m) ver = m[1];
-  }
-  if (!ver) {
-    $("upgradeTip").textContent = "请填写版本号（如 1.0.4）后再发布";
-    toast("请先填写版本号", "bad");
-    var vf = $("releaseVer"); if (vf) vf.focus();
-    return;
-  }
-  if (!ui.live) {
-    state.release = { version: ver, size: file.size, sha256: "演示模式 SHA-256", uploadedAt: new Date().toLocaleString("zh-CN", { hour12: false }).slice(5, 16) };
-    ui.pendingReleaseFile = null;
-    sigs.banner = "";
-    renderUpgrade();
-    toast("预览模式：已模拟发布 v" + ver, "ok");
-    $("upgradeTip").textContent = "预览模式：已模拟发布 v" + ver + "（" + file.name + "）；生成软件时由主控端计算 SHA-256 并落盘。";
-    return;
-  }
-  var qs = ["version=" + encodeURIComponent(ver), "filename=" + encodeURIComponent(file.name)];
-  $("upgradeTip").textContent = "正在上传 v" + ver + " 并计算 SHA-256…";
-  fetch("/api/release/upload?" + qs.join("&"), { method: "POST", body: file })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      if (d.error) return $("upgradeTip").textContent = d.error;
-      ui.pendingReleaseFile = null;
-      sigs.banner = "";
-      $("upgradeTip").textContent = "已发布 v" + (d.release && d.release.version || "") + "，SHA-256 " + (d.release && d.release.sha256 || "");
-      toast("新版本已发布", "ok"); poll();
-    }).catch(function () { $("upgradeTip").textContent = "上传失败，请检查主控端是否支持远程升级"; });
-}
-function manualRefresh() {
-  var btn = $("refreshDevBtn");
-  if (btn) { btn.classList.remove("refresh-spin"); void btn.offsetWidth; btn.classList.add("refresh-spin"); }
-  if (!ui.live) { toast("预览模式：设备列表已是最新"); return; }
-  poll();
-}
-function askPushUpgrade(onlyIds) {
-  var targets = onlyIds
-    ? (state.agents || []).filter(function (a) { return onlyIds.indexOf(a.id) >= 0; })
-    : upgradeTargets();
-  if (!targets.length) return toast("没有需要升级的设备", "bad");
-  var pct = ui.upgradeRollout === "canary20" ? 20 : (ui.upgradeRollout === "canary50" ? 50 : 100);
-  var batch = onlyIds ? targets.length : Math.max(1, Math.ceil(targets.length * pct / 100));
-  var ver = latestVersion(state);
-  showAlert("确认推送被控端升级？",
-    "将向本批 " + Math.min(batch, targets.length) + " / " + targets.length + " 台设备下发 LANPush-Agent v" + ver + "。\n" +
-    "被控端会自动下载、校验 SHA-256、退出自替换并重启；若 60 秒内未上报新版本心跳，将自动回滚旧版。\n" +
-    "离线设备会在上线后的首次心跳收到更新。",
-    "开始推送", false, function () { pushUpgrade(targets.slice(0, batch), ver, (onlyIds ? "单台指定" : ({ outdated: "仅待升级", all: "全部设备", manual: "手动勾选" }[ui.upgradeScope])) + " · " + (onlyIds ? "一次性全部" : (ui.upgradeRollout === "canary20" ? "20% 灰度" : (ui.upgradeRollout === "canary50" ? "50% 灰度" : "一次性全部")))); }, true);
-}
-function pushUpgrade(targets, ver, scope) {
-  if (!ui.live) {
-    var u = { id: "U-DEMO-" + Date.now(), at: new Date().toLocaleString("zh-CN", { hour12: false }).slice(5, 16),
-      version: ver || latestVersion(state), scope: scope || "预览模拟推送", status: "running",
-      rows: targets.map(function (a, i) { return { aid: a.id, name: a.name, from: a.ver, status: i === 0 ? "downloading" : "pending", pct: i === 0 ? 12 : 0, msg: "" }; }) };
-    state.upgrades.unshift(u);
-    sigs.upgrade = "";
-    renderUpgrade();
-    toast("预览模式：已模拟推送 " + targets.length + " 台设备", "ok");
-    return;
-  }
-  post("/api/upgrade", { agents: targets.map(function (a) { return a.id; }), version: ver, scope: scope || "" })
-    .then(function (d) {
-      if (d.error) return toast(d.error, "bad");
-      var uns = d.unsupported || [];
-      if (uns.length) {
-        toast(uns.length + " 台版本过低无法远程升级，已标记「版本过低」", "bad");
-        $("upgradeTip").textContent = "版本过旧的设备（v" + (uns[0].ver || "?") + " 等）无法远程升级，请用「生成升级引导包」通过普通分发给它们替换一次 exe。";
-      } else {
-        toast("已下发升级指令", "ok");
-      }
-      poll();
-    }).catch(function () { toast("推送失败，请检查主控端是否支持远程升级", "bad"); });
-}
-function makeBootstrap() {
-  if (!state.release) {
-    toast("请先发布新版 LANPush-Agent.exe", "bad");
-    return;
-  }
-  if (!ui.live) {
-    toast("预览模式：已模拟生成「升级引导包 v" + state.release.version + "」", "ok");
-    return;
-  }
-  $("upgradeTip").textContent = "正在生成升级引导包…";
-  post("/api/upgrade/bootstrap", {})
-    .then(function (d) {
-      if (d.error) { $("upgradeTip").textContent = d.error; toast(d.error, "bad"); return; }
-      state.repo = d.repo || state.repo;
-      sigs.file = "";
-      renderFiles();
-      $("upgradeTip").textContent = d.msg || "已生成升级引导包";
-      toast("已生成升级引导包，请用「新建分发」发送", "ok");
-    }).catch(function () { $("upgradeTip").textContent = "生成失败"; toast("生成升级引导包失败", "bad"); });
-}
-function showUpgradeGuide() {
-  showAlert("远程升级原理与风险",
-    "1. 主控端保存新版 LANPush-Agent.exe 与 release.json（版本号、SHA-256、大小）；\n" +
-    "2. 心跳 /api/sync 携带 update 指令，离线设备上线后首个心跳即可补发；\n" +
-    "3. 被控端下载到 data/.update/，校验后备份旧 exe 为 .bak，data/ 下机器 ID 不丢失；\n" +
-    "4. 独立替换助手等旧进程退出后覆盖 exe 并重启，60 秒无新心跳自动回滚。\n\n" +
-    "注意：Windows 无法覆盖正在运行的 exe；未签名自替换可能被杀毒软件 / SmartScreen 拦截，企业环境需加白名单或数字签名。",
-    "知道了", false, null, true);
-}
-
 function renderAll() {
   renderChrome(); renderFiles(); renderDevices(); renderTasks(); renderHistory();
-  renderStats(); renderDeviceGrid(); renderUpgrade();
+  renderStats(); renderDeviceGrid();
 }
 
 /* ---------- 交互 ---------- */
@@ -2163,7 +1810,7 @@ function setPolicy(p) {
 function setTaskFilter(f) { ui.taskFilter = f; sigs.task = ""; renderTasks(); }
 function setDevFilter(f) {
   ui.devFilter = f;
-  $("devFilterSeg").style.setProperty("--seg-index", ["all", "online", "upgrade"].indexOf(f));
+  $("devFilterSeg").style.setProperty("--seg-index", ["all", "online"].indexOf(f));
   $("devFilterSeg").querySelectorAll(".seg-btn").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.dfilter === f)); });
   sigs.dev = "";
   renderDevices();
@@ -2203,7 +1850,9 @@ drop.addEventListener("drop", function (ev) {
     for (var i = 0; i < items.length; i++) {
       var ent = items[i].webkitGetAsEntry && items[i].webkitGetAsEntry();
       if (ent && ent.isDirectory) {
-        setTip("文件夹请点「打开文件夹」把整个目录复制到待分发仓库，再在列表中勾选", "bad");
+        setTip(state.nasMode
+          ? "文件夹请用飞牛文件管理或 SMB 放入待分发目录「" + ((state.host && state.host.repo) || "-") + "」，再点「刷新」勾选"
+          : "文件夹请点「打开文件夹」把整个目录复制到待分发仓库，再在列表中勾选", "bad");
         return;
       }
     }
@@ -2224,7 +1873,7 @@ function uploadAll(fileList) {
     var f = arr[i++];
     $("upTxt").textContent = "上传 " + f.name + "（" + i + "/" + arr.length + "）";
     var xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/upload?name=" + encodeURIComponent(f.name));
+    xhr.open("POST", apiUrl("/api/upload?name=" + encodeURIComponent(f.name)));
     xhr.upload.onprogress = function (e) {
       if (e.lengthComputable) {
         var p = Math.floor(e.loaded / e.total * 100);
@@ -2235,7 +1884,11 @@ function uploadAll(fileList) {
     xhr.onload = function () {
       if (xhr.status === 200) {
         try { JSON.parse(xhr.responseText).repo.forEach(function (r) { if (r.name === f.name) ui.selFile.add(r.name); }); } catch (e) {}
-      } else toast("上传失败：" + f.name, "bad");
+      } else {
+        var errMsg = "";
+        try { errMsg = JSON.parse(xhr.responseText).error || ""; } catch (e) {}
+        toast("上传「" + f.name + "」失败" + (errMsg ? "：" + errMsg : "，请检查主控端连接或文件大小上限"), "bad");
+      }
       next();
     };
     xhr.onerror = function () { toast("上传失败：网络连接中断", "bad"); next(); };
@@ -2244,23 +1897,38 @@ function uploadAll(fileList) {
 }
 function refreshRepo() {
   if (!ui.live) { toast("预览模式：仓库已是最新"); return; }
-  fetch("/api/refresh", { method: "POST" }).then(function (r) { return r.json(); })
+  apiFetch("/api/refresh", { method: "POST" }).then(function (r) { return r.json(); })
     .then(function (d) { if (d.repo) { state.repo = d.repo; sigs.file = ""; renderFiles(); } })
     .catch(function () { toast("刷新失败", "bad"); });
 }
 function openRepo() {
+  if (state.nasMode) {
+    toast("请在飞牛文件管理或 SMB 中打开待分发目录：" + ((state.host && state.host.repo) || "-"));
+    return;
+  }
   if (!ui.live) { toast("预览模式：需要运行主控端才能打开文件夹"); return; }
-  fetch("/api/open_repo", { method: "POST" }).then(function () { toast("已打开文件仓库"); }).catch(function () {});
+  apiFetch("/api/open_repo", { method: "POST" }).then(function (r) { return r.json(); })
+    .then(function (d) { toast(d && d.error ? d.error : "已打开文件仓库", d && d.error ? "bad" : "ok"); })
+    .catch(function () { toast("打开文件夹失败，请检查主控端连接", "bad"); });
 }
 function setTip(msg, kind) {
   var t = $("tip"); t.textContent = msg || ""; t.className = "cta-note" + (kind ? " " + kind : "");
 }
 function post(path, body) {
-  return fetch(path, {
+  return apiFetch(path, {
     method: "POST",
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined
-  }).then(function (r) { return r.json(); });
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (d) {
+      if (!r.ok) {
+        var e = new Error(d.error || (r.status === 401 ? "需要访问授权，请从飞牛应用中心打开控制台" : "请求失败（HTTP " + r.status + "）"));
+        e.status = r.status;
+        throw e;
+      }
+      return d;
+    });
+  });
 }
 function distribute() {
   if (ui.busy) return;
@@ -2285,14 +1953,15 @@ function distribute() {
     toast("分发已开始", "ok");
     notifyDone("LANPush 分发已开始", files.length + " 项 → " + agents.length + " 台设备");
     poll();
-  }).catch(function () {
+  }).catch(function (e) {
     ui.busy = false; updateSelectionSummary();
-    setTip("分发请求失败，请检查主控端是否在运行", "bad");
+    setTip("分发失败：" + (e && e.message ? e.message : "请检查主控端连接"), "bad");
   });
 }
 function cancelTask(tid) {
   if (!ui.live) { toast("预览模式：已模拟取消任务"); return; }
-  post("/api/cancel", { tid: tid }).then(function () { toast("已发送取消指令"); poll(); }).catch(function () { toast("取消失败", "bad"); });
+  post("/api/cancel", { tid: tid }).then(function () { toast("已发送取消指令，设备将在当前文件下载结束后停止", "ok"); poll(); })
+    .catch(function (e) { toast("取消失败：" + (e && e.message ? e.message : "请检查主控端连接"), "bad"); });
 }
 function copyUrl() {
   var u = $("url").textContent;
@@ -2317,13 +1986,24 @@ function fallbackCopyText(text, okMsg) {
 function askClearProgress() {
   showAlert("清空本次进度？", "只清除当前界面上的任务进度，不会中断正在进行的传输，也不会删除分发历史。", "清空进度", false, function () {
     if (!ui.live) { state.tasks = []; sigs.task = ""; renderTasks(); toast("预览模式：已清空进度"); return; }
-    post("/api/clear_progress").then(function () { toast("已清空本次进度", "ok"); poll(); }).catch(function () { toast("操作失败", "bad"); });
+    post("/api/clear_progress").then(function () { toast("已清空本次进度，正在进行的传输不受影响", "ok"); poll(); })
+      .catch(function (e) { toast("清空进度失败：" + (e && e.message ? e.message : "请检查主控端连接"), "bad"); });
   });
 }
 function askClearHistory() {
   showAlert("清空全部分发历史？", "所有电脑的接收记录将被永久删除，此操作不可撤销。", "清空历史", true, function () {
     if (!ui.live) { state.history = []; sigs.hist = ""; renderHistory(); toast("预览模式：已清空历史"); return; }
-    post("/api/clear_history").then(function () { toast("已清空分发历史", "ok"); poll(); }).catch(function () { toast("操作失败", "bad"); });
+    post("/api/clear_history").then(function () { toast("已清空分发历史", "ok"); poll(); })
+      .catch(function (e) { toast("清空历史失败：" + (e && e.message ? e.message : "请检查主控端连接"), "bad"); });
+  });
+}
+function askForgetStale() {
+  showAlert("清理长期离线设备？", "将从设备列表中移除超过 30 天未上线的设备，不影响分发历史与已保存文件。设备重新上线后会自动出现。", "清理离线设备", false, function () {
+    if (!ui.live) { toast("预览模式：未执行清理"); return; }
+    post("/api/forget", { staleDays: 30 }).then(function (d) {
+      toast(d && d.removed ? "已移除 " + d.removed + " 台长期离线设备" : "没有需要清理的离线设备", "ok");
+      poll();
+    }).catch(function (e) { toast("清理失败：" + (e && e.message ? e.message : "请检查主控端连接"), "bad"); });
   });
 }
 function askShutdown() {

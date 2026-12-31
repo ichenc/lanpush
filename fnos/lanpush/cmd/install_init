@@ -1,0 +1,8 @@
+#!/bin/bash
+# 安装前：准备运行数据目录，并迁移旧版应用目录内的 data/
+set -e
+mkdir -p "${TRIM_PKGVAR}" "${TRIM_PKGETC}"
+if [ -d "${TRIM_APPDEST}/data" ] && [ -z "$(ls -A "${TRIM_PKGVAR}" 2>/dev/null)" ]; then
+  cp -a "${TRIM_APPDEST}/data/." "${TRIM_PKGVAR}/" 2>/dev/null || true
+fi
+exit 0

@@ -1,0 +1,24 @@
+# 默认：文本文件按仓库原样存储（Windows 开发 + Linux 部署混合场景）
+* text=auto
+
+# fnOS 生命周期脚本必须保持 LF，否则 Linux 上 shebang 失效
+fnos/lanpush/cmd/* text eol=lf
+fnos/lanpush/cmd/main text eol=lf
+*.sh text eol=lf
+
+# Windows 批处理保持仓库中原有的 CRLF，不做转换
+*.bat -text
+
+# 源码与前端统一 LF
+*.py text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+
+# 二进制不做任何转换
+*.exe binary
+*.png binary
+*.fpk binary
+*.ico binary

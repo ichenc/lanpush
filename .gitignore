@@ -9,3 +9,9 @@ data/
 build/
 dist/
 *.spec
+
+# 构建产物
+fnos/*.fpk
+
+# 自签证书（私钥禁止入库）
+fnos/cert/
