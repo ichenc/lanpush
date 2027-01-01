@@ -7,16 +7,7 @@
       "protocol": "http",
       "host": "",
       "path": "/",
-      "port": "8080"
-    },
-    "lanpush.gateway": {
-      "title": "LANPush（应用中心）",
-      "icon": "images/icon_{0}.png",
-      "type": "iframe",
-      "protocol": "",
-      "gatewayPrefix": "/app/lanpush",
-      "gatewaySocket": "app.sock",
-      "url": "/app/lanpush",
+      "port": "8080",
       "allUsers": true
     }
   }

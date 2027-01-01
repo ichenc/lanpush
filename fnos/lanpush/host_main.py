@@ -27,7 +27,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.2.1"
+VERSION = "1.4.2"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -151,6 +151,99 @@ def msgbox(text: str, title: str = APP_NAME):
         ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)
     except Exception:
         print(text)
+
+
+# ---------------------------------------------------------------- 运行日志
+# 主控端运行日志：内存环形缓冲（供网页实时查看）+ 滚动落盘（重启后仍可查）
+RUNTIME_LOG = []          # 最近若干条 [{time, level, msg}]
+RUNTIME_LOG_MAX = 2000    # 内存中最多保留的条数
+RUNTIME_LOG_FILE = DATA / "runtime.log"
+RUNTIME_LOG_FILE_MAX = 2 * 1024 * 1024   # 落盘文件上限（2 MB），超出自动截断
+
+
+def rlog(msg: str, level: str = "info") -> None:
+    """写一条运行日志（同时输出到控制台）。"""
+    ts = time.time()
+    entry = {"time": ts, "level": level, "msg": str(msg)[:600]}
+    try:
+        with LOCK:
+            RUNTIME_LOG.append(entry)
+            if len(RUNTIME_LOG) > RUNTIME_LOG_MAX:
+                del RUNTIME_LOG[:len(RUNTIME_LOG) - RUNTIME_LOG_MAX]
+    except Exception:
+        pass
+    try:
+        print("[%s] %s" % (time.strftime("%H:%M:%S", time.localtime(ts)), msg), flush=True)
+    except Exception:
+        pass
+    # 异步落盘，避免阻塞主流程
+    try:
+        threading.Thread(target=_rlog_flush, args=(entry,), daemon=True).start()
+    except Exception:
+        pass
+
+
+def _rlog_flush(entry: dict) -> None:
+    try:
+        if RUNTIME_LOG_FILE.exists() and RUNTIME_LOG_FILE.stat().st_size > RUNTIME_LOG_FILE_MAX:
+            # 超过上限时保留后半段
+            raw = RUNTIME_LOG_FILE.read_bytes()
+            RUNTIME_LOG_FILE.write_bytes(raw[len(raw) // 2:])
+        line = "%s\t%s\t%s\n" % (
+            time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(entry["time"])),
+            entry["level"], entry["msg"])
+        with open(RUNTIME_LOG_FILE, "a", encoding="utf-8") as fh:
+            fh.write(line)
+    except Exception:
+        pass
+
+
+def runtime_log_tail(limit: int = 300) -> list:
+    """取最近若干条运行日志（供网页展示）。"""
+    limit = max(1, min(limit, RUNTIME_LOG_MAX))
+    try:
+        with LOCK:
+            return list(RUNTIME_LOG[-limit:])
+    except Exception:
+        return list(RUNTIME_LOG[-limit:])
+
+
+def runtime_log_file_tail(limit: int = 300) -> list:
+    """从落盘文件里读最近若干条（主控端刚重启、内存里还没内容时用）。"""
+    try:
+        if not RUNTIME_LOG_FILE.exists():
+            return []
+        raw = RUNTIME_LOG_FILE.read_text(encoding="utf-8", errors="ignore")
+        lines = [x for x in raw.splitlines() if x.strip()]
+        out = []
+        for ln in lines[-limit:]:
+            parts = ln.split("\t", 2)
+            if len(parts) == 3:
+                out.append({
+                    "timeText": parts[0],
+                    "level": parts[1],
+                    "msg": parts[2],
+                })
+        return out
+    except Exception:
+        return []
+
+
+def clear_runtime_log() -> int:
+    """清空运行日志（内存 + 文件），返回清掉的条数。"""
+    n = 0
+    try:
+        with LOCK:
+            n = len(RUNTIME_LOG)
+            RUNTIME_LOG.clear()
+    except Exception:
+        pass
+    try:
+        if RUNTIME_LOG_FILE.exists():
+            RUNTIME_LOG_FILE.unlink()
+    except Exception:
+        pass
+    return n
 
 
 def lan_ip() -> str:
@@ -305,6 +398,8 @@ def human(n) -> str:
         n = float(n)
     except Exception:
         return "-"
+    if n < 0:
+        return "无法获取"
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or unit == "TB":
             return ("%.0f %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
@@ -342,6 +437,174 @@ _HISTORY_DIRTY = False
 RELEASE = load_json(RELEASE_PATH, None)  # dict or None：{version, size, sha256, uploadedAt, notes}
 UPGRADES = load_json(UPGRADE_PATH, [])   # 远程升级任务记录（最新在前）
 UPGRADE_PENDING = {}  # aid -> 待下发升级指令，心跳时随 /api/sync 返回
+POWER_CMDS = {}       # aid -> 待下发的电源指令（shutdown / restart），心跳时取走并清除
+# 静默更新：开启后，所有被控端（含离线设备）上线即自动替换到最新版本，
+# 全程无需用户确认。批次本身复用 UPGRADES 机制，只是 scope 标记为「静默」。
+SILENT = {"enabled": False, "version": "", "batchId": ""}
+# 主控端自带的被控端升级包（v1.4.2 起构建时嵌入 exe / fpk），启动时自动发布并静默升级
+BUNDLED = {"path": "", "version": ""}
+BUNDLED_PATTERN = re.compile(r"^LANPush-Agent-(\d+(?:\.\d+){1,3})\.exe$", re.I)
+
+
+def _netmask_for(ip: str) -> str:
+    """探测某个 IP 所在子网的掩码。
+
+    优先用 ioctl 直接问内核要（SIOCGIFNETMASK），不依赖任何本地化文本；
+    Windows 无此 ioctl 时退回解析 ipconfig /all（按「冒号后是 IP 格式」匹配，
+    不依赖「子网掩码」这类会被本地化成乱码的关键词）。
+    """
+    ip = str(ip or "")
+    if not ip:
+        return "255.255.255.255"
+
+    # 1) ioctl：Linux/macOS 通用
+    try:
+        import fcntl
+        import struct
+
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            packed = socket.inet_aton(ip)
+            # struct ifreq: 16 字节名称 + sockaddr_in
+            ifreq = struct.pack("16sH14s", b"lo", 0, packed)[:16] + packed
+            mask = fcntl.ioctl(s.fileno(), 0x891B, ifreq[16:20])  # SIOCGIFNETMASK
+            return socket.inet_ntoa(mask)
+        finally:
+            s.close()
+    except Exception:
+        pass
+
+    # 2) Windows：解析 ipconfig /all
+    if sys.platform == "win32":
+        try:
+            out = subprocess.run(
+                ["ipconfig", "/all"], capture_output=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout or b""
+            if isinstance(out, bytes):
+                # Windows 中文版 ipconfig 是 GBK 编码，先试 UTF-8 再退回 GBK；
+                # IP 与掩码本身是 ASCII，两种编码都能正确解析出来。
+                text = out.decode("utf-8", "ignore")
+                if ip not in text:
+                    text = out.decode("gbk", "ignore")
+            else:
+                text = str(out)
+            if ip in text:
+                m = _mask_near_ip(text, ip)
+                if m:
+                    return m
+        except Exception:
+            pass
+
+    # 3) Linux/macOS：解析 ip route
+    try:
+        out = subprocess.run(["ip", "-4", "route", "get", ip],
+                             capture_output=True, text=True).stdout or ""
+        m = re.search(r"(\d+\.\d+\.\d+\.\d+/\d+)", out)
+        if m:
+            prefix = int(m.group(1).split("/")[1])
+            mask = (0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF
+            return "%d.%d.%d.%d" % (
+                (mask >> 24) & 0xFF, (mask >> 16) & 0xFF, (mask >> 8) & 0xFF, mask & 0xFF)
+    except Exception:
+        pass
+    return "255.255.255.255"
+
+
+def _mask_near_ip(text: str, ip: str) -> str:
+    """在 ipconfig 文本里找到 ip 所在行，并取其下方第一个形如 a.b.c.d 的掩码。
+
+    ipconfig 的布局是：
+        IPv4 地址 . . . . . . . . . . . . : 192.168.1.17(首选)
+        子网掩码  . . . . . . . . . . . . : 255.255.255.0
+    两行的冒号后半段都是 IP 格式，所以不依赖任何中文/英文关键词。
+    """
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if ip not in line:
+            continue
+        for j in range(i + 1, min(i + 6, len(lines))):
+            nxt = lines[j]
+            if ":" not in nxt:
+                break
+            val = nxt.split(":", 1)[-1].strip()
+            # 去掉 (首选)/(Preferred) 之类后缀
+            val = re.split(r"[(（]", val)[0].strip()
+            if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", val):
+                parts = val.split(".")
+                if all(0 <= int(x) <= 255 for x in parts):
+                    return val
+    return ""
+
+
+def broadcast_of(ip: str, netmask: str) -> str:
+    """按 IP 与子网掩码算子网广播地址（参考 UpSnap 的 getBroadcastIp）。"""
+    try:
+        a = [int(x) for x in str(ip).split(".")]
+        m = [int(x) for x in str(netmask).split(".")]
+        if len(a) != 4 or len(m) != 4:
+            return "255.255.255.255"
+        return ".".join(str(a[i] | (255 ^ m[i])) for i in range(4))
+    except Exception:
+        return "255.255.255.255"
+
+
+def magic_packet(mac: str) -> bytes:
+    """构造 WoL 魔术包：6×0xFF + 16×MAC，共 102 字节。"""
+    raw = re.sub(r"[^0-9A-Fa-f]", "", str(mac or ""))
+    if len(raw) != 12:
+        raise ValueError("MAC 地址无效：%s" % mac)
+    return b"\xff" * 6 + bytes.fromhex(raw) * 16
+
+
+def send_magic_packet(mac: str, device_ip: str = "", netmask: str = "") -> dict:
+    """发送 Wake-on-LAN 魔术包。
+
+    实现参考开源项目 UpSnap（seriousm4x/UpSnap）的做法，
+    一次唤醒同时发往多个目的地，兼容各种网络环境：
+
+    1. 子网定向广播 <bcast>:9 与 <bcast>:7
+       —— 由设备 IP + 子网掩码算出，比 255.255.255.255 更容易被路由器放行
+    2. 设备单播 <ip>:9 与 <ip>:7
+       —— 跨网段/路由网络下最有效的送达方式
+    3. 全局广播 255.255.255.255:9 与 :7
+       —— 兜底
+
+    netmask 优先用被控端上报的值；没有则本机探测（只能探到本机网段）。
+
+    返回 {"ok": bool, "dests": [...]}。
+    """
+    try:
+        pkt = magic_packet(mac)
+    except ValueError:
+        return {"ok": False, "dests": [], "error": "MAC 地址无效：%s" % mac}
+
+    dests = []
+    if device_ip:
+        mask = str(netmask or "").strip()
+        if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", mask):
+            mask = _netmask_for(device_ip)
+        bcast = broadcast_of(device_ip, mask)
+        dests += ["%s:9" % bcast, "%s:7" % bcast]
+        dests += ["%s:9" % device_ip, "%s:7" % device_ip]
+    dests += ["255.255.255.255:9", "255.255.255.255:7"]
+
+    ok = False
+    sent = []
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for d in dests:
+            host, _, port = d.rpartition(":")
+            try:
+                sock.sendto(pkt, (host, int(port)))
+                sent.append(d)
+                ok = True
+            except Exception:
+                continue
+    finally:
+        sock.close()
+    return {"ok": ok, "dests": sent}
 
 
 def hist_key(r):
@@ -692,7 +955,7 @@ def stats_payload() -> dict:
     if agents:
         last_ago = int(max(0, now - max(a.get("last", now) for a in agents)))
     oldest = max(offline, key=lambda a: now - a.get("last", 0), default=None)
-    low_disk = sum(1 for a in agents if 0 < (a.get("free") or 0) < LOW_DISK_BYTES)
+    low_disk = sum(1 for a in agents if 0 < (a.get("free") if a.get("free") is not None else -1) < LOW_DISK_BYTES)
     return {
         "total": len(agents),
         "online": len(online),
@@ -723,10 +986,11 @@ TERMINAL_UPGRADE = ("done", "rolled_back", "failed", "unsupported")
 
 def load_upgrades():
     """启动时恢复所有未完成批次，保证主控重启后离线设备上线仍能补发（含 token）"""
-    global UPGRADES, UPGRADE_PENDING
+    global UPGRADES, UPGRADE_PENDING, SILENT
     data = load_json(UPGRADE_PATH, [])
     UPGRADES = data if isinstance(data, list) else []
     UPGRADE_PENDING.clear()
+    SILENT = {"enabled": False, "version": "", "batchId": ""}
     rel = release_info()
     if not rel:
         return
@@ -744,6 +1008,13 @@ def load_upgrades():
                     "size": rel.get("size", 0), "sha256": rel.get("sha256", ""),
                     "token": u.get("token") or u.get("id", ""),
                 }
+        # 恢复静默更新开关：批次还在进行中就继续保持静默
+        if u.get("silent"):
+            SILENT = {
+                "enabled": True,
+                "version": str(u.get("version") or ""),
+                "batchId": str(u.get("id") or ""),
+            }
 
 
 def apply_upgrade_progress(aid: str, d: dict):
@@ -799,6 +1070,237 @@ def apply_upgrade_progress(aid: str, d: dict):
                 u["status"] = "done"
                 u["finished"] = time.time()
         save_upgrades()
+
+
+# ---------------------------------------------------------------- 静默更新
+def silent_status() -> dict:
+    """静默更新当前状态（供网页展示）"""
+    rel = release_info()
+    batch = None
+    if SILENT.get("batchId"):
+        for u in reversed(UPGRADES):
+            if u.get("id") == SILENT["batchId"]:
+                batch = u
+                break
+    rows = (batch or {}).get("rows", [])
+    done = sum(1 for r in rows if r.get("status") in TERMINAL_UPGRADE)
+    failed = sum(1 for r in rows if r.get("status") == "failed")
+    pending = sum(1 for r in rows if r.get("status") not in TERMINAL_UPGRADE)
+    return {
+        "enabled": bool(SILENT.get("enabled")),
+        "version": SILENT.get("version") or (rel or {}).get("version", ""),
+        "batchId": SILENT.get("batchId", ""),
+        "total": len(rows),
+        "done": done,
+        "failed": failed,
+        "pending": pending,
+        "rows": rows[-40:],
+    }
+
+
+def start_silent_upgrade(version: str = "") -> dict:
+    """开启静默更新：为所有已知设备创建升级批次。
+
+    - 在线设备：下次心跳立刻收到升级指令并自动替换重启；
+    - 离线设备：上线后自动补发（UPGRADE_PENDING 持久化在 upgrades.json）；
+    - 主控端重启：load_upgrades() 会恢复批次，升级继续。
+
+    全程无需用户在设备端做任何操作。
+    """
+    global SILENT, UPGRADE_PENDING
+    rel = release_info()
+    if not rel:
+        return {"ok": False, "error": "尚未发布新版被控端 exe"}
+    ver = str(version or rel.get("version") or "")[:16]
+    if ver != str(rel.get("version") or ""):
+        return {"ok": False, "error": "目标版本与已发布升级包不一致"}
+
+    uid = "U" + time.strftime("%Y%m%d%H%M%S") + str(int(time.time() * 1000) % 1000).zfill(3)
+    token = uuid.uuid4().hex[:12]
+    now = time.time()
+    with LOCK:
+        rows = []
+        for aid, a in AGENTS.items():
+            aver = str(a.get("ver") or "")
+            if not agent_can_upgrade(a):
+                # 版本过旧的设备无法远程升级，先跳过，等它人工迁移到新版后再自动接上
+                continue
+            if aver and not ver_lt(aver, ver):
+                # 已经是目标版本或更高，不用升
+                continue
+            rows.append({
+                "aid": aid, "name": a.get("name") or aid, "from": aver,
+                "to": ver, "status": "pending", "pct": 0, "msg": "", "at": now,
+            })
+        batch = {
+            "id": uid, "at": time.strftime("%m-%d %H:%M:%S"), "version": ver,
+            "scope": "静默更新（全部设备）", "status": "running", "token": token,
+            "silent": True, "created": now, "rows": rows,
+        }
+        UPGRADES.insert(0, batch)
+        del UPGRADES[20:]
+        for r in rows:
+            UPGRADE_PENDING[r["aid"]] = {
+                "id": uid, "version": ver,
+                "size": rel.get("size", 0), "sha256": rel.get("sha256", ""),
+                "token": token,
+            }
+        SILENT = {"enabled": True, "version": ver, "batchId": uid}
+        save_upgrades()
+    rlog("开启静默更新：v%s，共 %d 台设备待升级（在线设备立即生效，离线设备上线后自动补）" % (
+        ver, len(rows)))
+    return {"ok": True, "id": uid, "version": ver, "count": len(rows)}
+
+
+def stop_silent_upgrade() -> dict:
+    """关闭静默更新：停止给新设备下发，已有批次不再补发。"""
+    global SILENT, UPGRADE_PENDING
+    with LOCK:
+        was = SILENT.get("enabled")
+        SILENT = {"enabled": False, "version": "", "batchId": ""}
+        for u in UPGRADES:
+            if u.get("silent") and u.get("status") != "done":
+                u["status"] = "done"
+                u["finished"] = time.time()
+                for r in u.get("rows", []):
+                    if r.get("status") not in TERMINAL_UPGRADE:
+                        UPGRADE_PENDING.pop(r.get("aid"), None)
+                        r["status"] = "cancelled"
+                        r["msg"] = "静默更新已关闭"
+        save_upgrades()
+    if was:
+        rlog("已关闭静默更新")
+    return {"ok": True}
+
+
+def bundled_agent() -> tuple:
+    """定位主控端自带的被控端升级包，返回 (路径, 版本号)；没有则返回 ("", "")。
+
+    查找顺序：环境变量 LANPUSH_BUNDLED_AGENT（测试用）→
+    PyInstaller 解包目录/agent、主控所在目录/agent 及其上级 /agent。
+    """
+    cands = []
+    env = str(os.environ.get("LANPUSH_BUNDLED_AGENT") or "").strip()
+    if env:
+        cands.append(Path(env))
+    roots = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        roots.append(Path(meipass))
+    roots.extend([BASE, BASE.parent, BASE.parent.parent])
+    seen = set()
+    for r in roots:
+        try:
+            key = str(r).lower()
+        except Exception:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        d = r / "agent"
+        try:
+            if d.is_dir():
+                cands.extend(sorted(d.glob("LANPush-Agent-*.exe")))
+        except Exception:
+            pass
+    for f in cands:
+        fp = Path(f)
+        m = BUNDLED_PATTERN.match(fp.name)
+        try:
+            if not m or not fp.is_file() or fp.stat().st_size < 100000:
+                continue
+        except Exception:
+            continue
+        return str(fp), m.group(1)
+    return "", ""
+
+
+def adopt_bundled_agent() -> None:
+    """启动时把主控端自带的被控端升级包接入发布与静默更新。
+
+    - 内置版本比已发布版本新（或尚未发布）→ 自动发布为当前升级包并开启静默更新；
+    - 已发布同版本或更新的包（例如用户手动上传过更新版本）→ 不覆盖、不降级；
+    - 用户手动关闭静默更新后，同一内置版本重启不会再次自动打开。
+    """
+    global RELEASE
+    path, ver = bundled_agent()
+    if not path or not ver:
+        return
+    BUNDLED["path"], BUNDLED["version"] = path, ver
+    cur = str((RELEASE or {}).get("version") or "")
+    if cur and not ver_lt(cur, ver):
+        return
+    try:
+        tmp = DATA / ".bundled-agent.tmp"
+        shutil.copy2(path, tmp)
+        size = tmp.stat().st_size
+        h = hashlib.sha256()
+        with open(tmp, "rb") as fh:
+            for chunk in iter(lambda: fh.read(CHUNK), b""):
+                h.update(chunk)
+        os.replace(tmp, RELEASE_EXE)
+    except Exception as e:
+        rlog("内置被控端自动发布失败：%s" % e, "error")
+        return
+    RELEASE = {
+        "version": ver, "size": size, "sha256": h.hexdigest(),
+        "uploadedAt": time.strftime("%Y-%m-%d %H:%M"),
+        "notes": "主控内置被控端升级包（自动发布）", "bundled": True,
+    }
+    save_json(RELEASE_PATH, RELEASE)
+    rlog("已自动发布主控内置被控端：v%s（%s）" % (ver, human(size)))
+    res = start_silent_upgrade(ver)
+    if res.get("ok"):
+        rlog("已自动开启静默更新：目标 v%s，%d 台已知设备待升级（离线设备上线后自动补）" % (
+            ver, res.get("count") or 0))
+
+
+def adopt_silent_agent(aid: str, agent_ver: str) -> bool:
+    """新设备（或人工迁移完的旧设备）上线时，自动接进静默更新批次。
+
+    返回 True 表示该设备已被纳入静默升级。
+    """
+    if not SILENT.get("enabled") or not SILENT.get("batchId"):
+        return False
+    rel = release_info()
+    ver = SILENT.get("version") or (rel or {}).get("version", "")
+    if not ver:
+        return False
+    with LOCK:
+        batch = None
+        for u in UPGRADES:
+            if u.get("id") == SILENT.get("batchId"):
+                batch = u
+                break
+        if not batch or batch.get("status") == "done":
+            # 批次已完成/丢失但静默仍开启：例如后来又有旧版本设备接入，
+            # 重建同目标版本的新批次，把它和其他更旧的设备一起带上。
+            aver = str(agent_ver or "")
+            if ver and aver and ver_lt(aver, ver):
+                res = start_silent_upgrade(ver)
+                return bool(res.get("ok"))
+            return False
+        # 已经在这个批次里就跳过
+        for r in batch.get("rows", []):
+            if r.get("aid") == aid:
+                return False
+        aver = str(agent_ver or "")
+        if aver and not ver_lt(aver, ver):
+            return False
+        a = AGENTS.get(aid) or {}
+        batch.setdefault("rows", []).append({
+            "aid": aid, "name": a.get("name") or aid, "from": aver,
+            "to": ver, "status": "pending", "pct": 0, "msg": "", "at": time.time(),
+        })
+        UPGRADE_PENDING[aid] = {
+            "id": batch["id"], "version": ver,
+            "size": rel.get("size", 0), "sha256": rel.get("sha256", ""),
+            "token": batch.get("token") or batch.get("id", ""),
+        }
+        save_upgrades()
+    rlog("静默更新：新设备已纳入 → %s（v%s → v%s）" % (
+        a.get("name") or aid, aver, ver))
+    return True
 
 
 # ---------------------------------------------------------------- HTTP
@@ -931,6 +1433,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "removed": n})
             if path == "/api/forget":
                 return self.forget_agent()
+            if path == "/api/wake":
+                return self.wake_agent()
+            if path == "/api/power":
+                return self.power_agent()
+            if path == "/api/logs":
+                return self.runtime_logs()
+            if path == "/api/logs/clear":
+                n = clear_runtime_log()
+                return self._json({"ok": True, "removed": n})
+            if path == "/api/silent":
+                return self.silent_control()
             if path == "/api/open_repo":
                 if NAS_MODE or sys.platform != "win32":
                     return self._json({"error": "请通过飞牛文件管理或 SMB 打开待分发目录", "repo": str(REPO)}, 400)
@@ -968,6 +1481,7 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             a = AGENTS.get(aid) or {}
             prev_ver = str(a.get("ver") or "")
+            prev_last = float(a.get("last") or 0)
             new_ver = str(d.get("ver") or "")[:16]
             # 版本只进不退：被控端上报的是 exe 内部写死的 VERSION，
             # 若它低于已完成的升级目标（如发布包标 v1.0.4、exe 内写 v1.0.3），
@@ -981,7 +1495,15 @@ class Handler(BaseHTTPRequestHandler):
                     "ip": self.client_address[0],
                     "last": now,
                     "saveDir": str(d.get("saveDir") or "")[:260],
-                    "free": d.get("free") or 0,
+                    "free": d.get("free") if isinstance(d.get("free"), (int, float)) else -1,
+                    "diskTotal": int(d.get("diskTotal") or 0),
+                    "diskUsed": int(d.get("diskUsed") or 0),
+                    "diskOk": bool(d.get("diskOk")),
+                    "diskDrive": str(d.get("diskDrive") or "")[:8],
+                    "mac": str(d.get("mac") or "")[:32],
+                    "macReal": str(d.get("macReal") or "")[:32],
+                    "ips": [str(x)[:64] for x in (d.get("ips") or [])][:8],
+                    "netmask": str(d.get("netmask") or "")[:32],
                     "ver": new_ver,
                     "cap": str(d.get("cap") or "")[:16],
                     "upgToken": str(d.get("upgToken") or "")[:80],
@@ -990,6 +1512,30 @@ class Handler(BaseHTTPRequestHandler):
                 }
             )
             AGENTS[aid] = a
+            # MAC 权威复核：被控端回传从系统读到的真实地址（macReal）。
+            # v1.3.0 及更早的被控端上报的是字节序颠倒的地址，
+            # 魔术包发过去必然唤不醒机器 —— 这里用权威值直接纠正。
+            mac_real = str(d.get("macReal") or "").strip()
+            mac_rep = str(d.get("mac") or "").strip()
+            if mac_real:
+                # 已经拿到权威值，不必再每拍追问，避免被控端每 2 秒跑一次 ipconfig
+                a["macVerified"] = True
+                if mac_real != mac_rep:
+                    a["mac"] = mac_real
+                    rlog("MAC 地址已纠正：%s → %s（%s）" % (
+                        mac_rep or "-", mac_real, a.get("name") or aid))
+            # 设备首次上线 / 离线后重新上线时记一条运行日志
+            if not prev_last:
+                rlog("设备上线：%s（%s，v%s）" % (
+                    a.get("name") or aid, a.get("ip") or "", new_ver))
+            elif now - prev_last > AGENT_ONLINE_SECONDS:
+                rlog("设备重新上线：%s（%s）" % (
+                    a.get("name") or aid, a.get("ip") or ""))
+            if prev_ver and prev_ver != new_ver:
+                rlog("设备版本变化：%s v%s → v%s" % (a.get("name") or aid, prev_ver, new_ver))
+            # 静默更新：新设备/人工迁移完的旧设备上线即自动纳入升级批次
+            if SILENT.get("enabled"):
+                adopt_silent_agent(aid, new_ver)
             u = UPGRADE_PENDING.get(aid)
             # 版本过旧（< v1.0.3）的被控端不解析 update 指令，指令发过去也是石沉大海。
             # 与其让它永远停在「等待中」，不如当场判定为不支持并给出人工迁移指引。
@@ -1038,8 +1584,19 @@ class Handler(BaseHTTPRequestHandler):
                 )
         if isinstance(d.get("upg"), dict):
             apply_upgrade_progress(aid, d["upg"])
+        # 远程电源指令：主控端下发 → 被控端在下次心跳收到并执行
+        power = ""
+        with LOCK:
+            cmd = POWER_CMDS.pop(aid, "")
+        if cmd:
+            power = cmd
+        # 请求被控端复核 MAC（v1.4.0+ 支持，会回传 macReal 权威值）。
+        # 只在该设备尚未给出权威值时要一次，拿到后停止追问；
+        # 旧版被控端不支持该字段，忽略即可。
+        mac_check = 0 if a.get("macVerified") else 1
         self._json({
-            "ok": True, "tasks": pending, "update": update,
+            "ok": True, "tasks": pending, "update": update, "power": power,
+            "macCheck": mac_check,
             "server": "http://%s:%d" % (ip_to(self.client_address[0]), ACTIVE_PORT),
         })
 
@@ -1118,10 +1675,33 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "单次任务文件数超过上限 %d" % MAX_TASK_FILES}, 400)
         tid = next_tid()
         now = time.time()
+        total_size = sum(f["size"] for f in files)
         with LOCK:
             known = [aid for aid in dict.fromkeys(agents) if aid in AGENTS]
             if not known:
                 return self._json({"error": "所选设备均未连接过主控端，请等待被控端上线"}, 400)
+            # 空间预检：接收目录所在盘剩余空间必须容得下全部文件。
+            # 设备上报的 free 是「接收目录所在盘」的余量；
+            # 若任务另指定了绝对路径目录，主控端无从得知那台机器该路径的余量，
+            # 只能交给被控端自己复核（agent 侧已有同样的检查）。
+            no_space = []
+            for aid in known:
+                a = AGENTS.get(aid) or {}
+                free = a.get("free")
+                if free is None or free < 0:
+                    continue          # 探测失败，不拦
+                if target_dir and os.path.isabs(target_dir):
+                    continue          # 目标盘未知，交给被控端复核
+                if free < total_size:
+                    no_space.append(
+                        "%s（%s 仅剩 %s，需 %s）" % (
+                            a.get("name") or aid,
+                            a.get("diskDrive") or "接收盘",
+                            human(free), human(total_size)))
+            if no_space:
+                return self._json({
+                    "error": "以下设备接收目录所在盘空间不足：%s" % "；".join(no_space)
+                }, 400)
             online = {aid: a.get("name", aid) for aid, a in AGENTS.items()}
             task = {
                 "id": tid,
@@ -1142,6 +1722,9 @@ class Handler(BaseHTTPRequestHandler):
             }
             TASKS[tid] = task
             TASK_ORDER.append(tid)
+        rlog("发起分发：%d 个文件 → %d 台设备（%s）" % (
+            len(files), len(known),
+            "、".join((AGENTS.get(x) or {}).get("name") or x for x in known[:6])))
         self._json({"ok": True, "tid": tid})
 
     def cancel(self):
@@ -1175,14 +1758,102 @@ class Handler(BaseHTTPRequestHandler):
                 for k in gone:
                     AGENTS.pop(k, None)
                     UPGRADE_PENDING.pop(k, None)
+                    POWER_CMDS.pop(k, None)
                 return self._json({"ok": True, "removed": len(gone), "ids": gone})
             if not aid or aid not in AGENTS:
                 return self._json({"error": "未找到该设备"}, 404)
             AGENTS.pop(aid, None)
             UPGRADE_PENDING.pop(aid, None)
+            POWER_CMDS.pop(aid, None)
             for t in TASKS.values():
                 t.get("agents", {}).pop(aid, None)
         self._json({"ok": True, "removed": 1})
+
+    def wake_agent(self):
+        """远程开机：发送 Wake-on-LAN 魔术包"""
+        d = self._body()
+        aid = str(d.get("aid") or "")
+        with LOCK:
+            a = AGENTS.get(aid)
+        if not a:
+            return self._json({"error": "未找到该设备"}, 404)
+        mac = str(a.get("mac") or "")
+        if not mac:
+            return self._json({
+                "error": "设备未上报 MAC 地址，无法发送魔术包。"
+                         "请升级被控端到 v1.4.0 后重试。"
+            }, 400)
+        # 设备 IP 用于算子网广播地址与单播，缺失时退化为纯全局广播
+        ip = str(a.get("ip") or "")
+        mask = str(a.get("netmask") or "")
+        res = send_magic_packet(mac, ip, mask)
+        if not res.get("ok"):
+            return self._json({
+                "error": "MAC 地址无效：%s" % mac,
+                "mac": mac,
+            }, 400)
+        dests = res.get("dests") or []
+        rlog("远程开机：向 %s（%s）发送魔术包 → %s" % (
+            a.get("name") or aid, mac, "、".join(dests)))
+        self._json({
+            "ok": True, "mac": mac, "ip": ip,
+            "dests": dests,
+        })
+
+    def power_agent(self):
+        """远程关机 / 重启：把指令排队，等设备下次心跳时下发"""
+        d = self._body()
+        aid = str(d.get("aid") or "")
+        action = str(d.get("action") or "").strip().lower()
+        if action not in ("shutdown", "restart"):
+            return self._json({"error": "action 只能是 shutdown 或 restart"}, 400)
+        with LOCK:
+            a = AGENTS.get(aid)
+        if not a:
+            return self._json({"error": "未找到该设备"}, 404)
+        if not agent_online(a):
+            return self._json({"error": "设备当前离线，无法下发指令"}, 400)
+        with LOCK:
+            POWER_CMDS[aid] = action
+        rlog("下发远程%s：%s（等待设备心跳领取）" % (
+            "关机" if action == "shutdown" else "重启", a.get("name") or aid))
+        self._json({"ok": True, "action": action})
+
+    def runtime_logs(self):
+        """返回运行日志（内存优先，主控端刚重启时回落到落盘文件）"""
+        d = self._body()
+        try:
+            limit = max(1, min(int(d.get("limit") or 300), RUNTIME_LOG_MAX))
+        except Exception:
+            limit = 300
+        items = runtime_log_tail(limit)
+        if not items:
+            items = runtime_log_file_tail(limit)
+        out = []
+        for it in items:
+            ts = it.get("time")
+            out.append({
+                "time": ts,
+                "timeText": it.get("timeText") or (
+                    time.strftime("%H:%M:%S", time.localtime(ts)) if ts else "--:--:--"),
+                "level": it.get("level") or "info",
+                "msg": it.get("msg") or "",
+            })
+        self._json({"ok": True, "logs": out})
+
+    def silent_control(self):
+        """静默更新控制：查询状态 / 开启 / 关闭"""
+        d = self._body()
+        act = str(d.get("action") or "").strip().lower()
+        if act == "on":
+            r = start_silent_upgrade(str(d.get("version") or ""))
+            if not r.get("ok"):
+                return self._json({"error": r.get("error") or "开启失败"}, 400)
+            return self._json({"ok": True, "status": silent_status()})
+        if act == "off":
+            stop_silent_upgrade()
+            return self._json({"ok": True, "status": silent_status()})
+        self._json({"ok": True, "status": silent_status()})
 
     def upload(self):
         name = safe_name(self._query().get("name", ""))
@@ -1321,6 +1992,12 @@ class Handler(BaseHTTPRequestHandler):
             "notes": str(q.get("notes") or "")[:300],
         }
         save_json(RELEASE_PATH, RELEASE)
+        rlog("发布新版被控端：v%s（%s，SHA256 %s）" % (ver, human(got), sha.hexdigest()[:12]))
+        # 上传时带 silent=1 → 发布即静默更新，所有设备自动替换
+        if str(q.get("silent") or "").strip() in ("1", "true", "yes"):
+            res = start_silent_upgrade(ver)
+            if res.get("ok"):
+                rlog("已开启静默更新：%d 台设备将自动替换到 v%s" % (res.get("count", 0), ver))
         self._json({"ok": True, "release": release_info()})
 
     def start_upgrade(self):
@@ -1369,6 +2046,10 @@ class Handler(BaseHTTPRequestHandler):
             })
             del UPGRADES[20:]
             save_upgrades()
+        rlog("创建升级批次：v%s → %d 台设备（%s）" % (
+            ver, len(agents), scope))
+        if old_ones:
+            rlog("有 %d 台设备版本过旧，无法远程升级，需人工替换" % len(old_ones), "warn")
         self._json({"ok": True, "id": uid, "unsupported": old_ones})
 
     def upgrade_status(self):
@@ -1489,7 +2170,15 @@ def state_payload() -> dict:
                     "online": agent_online(a),
                     "saveDir": a.get("saveDir"),
                     "free": a.get("free"),
-                    "freeText": human(a.get("free") or 0),
+                    "freeText": human(a.get("free")) if (a.get("free") is not None and a.get("free") >= 0) else "无法获取",
+                    "diskTotal": a.get("diskTotal") or 0,
+                    "diskUsed": a.get("diskUsed") or 0,
+                    "diskTotalText": human(a.get("diskTotal") or 0),
+                    "diskOk": bool(a.get("diskOk")),
+                    "diskDrive": a.get("diskDrive") or "",
+                    "mac": a.get("mac") or "",
+                    "ips": a.get("ips") or [],
+                    "netmask": a.get("netmask") or "",
                     "ver": a.get("ver"),
                     "canUpgrade": agent_can_upgrade(a),
                 "autoStart": bool(a.get("autoStart")),
@@ -1526,6 +2215,8 @@ def state_payload() -> dict:
         "stats": stats_payload(),
         "release": release_info(),
         "upgrades": list(UPGRADES[:20]),
+        "silent": silent_status(),
+        "bundledAgent": {"version": BUNDLED.get("version", "")},
         "nasMode": NAS_MODE,
         # 鉴权模型：网关入口由 fnOS 登录态保护；直连端口视为可信内网
         "auth": "gateway" if GATEWAY_MODE else "none",
@@ -1701,6 +2392,15 @@ def main():
     if socket_path:
         print("统一网关 Socket：%s" % socket_path)
     print("文件仓库：%s" % REPO)
+
+    rlog("%s %s 已启动" % (APP_NAME, VERSION))
+    rlog("监听 http://%s:%d　文件仓库：%s" % (lan_ip(), port, REPO))
+    if NAS_MODE:
+        rlog("运行模式：飞牛 NAS（局域网直连，不鉴权）")
+    else:
+        rlog("运行模式：Windows 主控端")
+    # 主控端自带的被控端升级包：内置版本更新时自动发布并开启静默更新
+    adopt_bundled_agent()
 
     def open_console():
         webbrowser.open(open_url)

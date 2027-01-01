@@ -1,6 +1,8 @@
 #!/bin/bash
 # LANPush fnOS 生命周期脚本：start / stop / status
-# 控制台通过统一网关 app.sock 提供；TCP 端口保留给 Windows 被控端发现/下载。
+# v1.3.0 起只保留一个直连入口（type=url，port=8080）：
+# 局域网内直接用浏览器打开 http://<NAS_IP>:8080/ 即可，
+# 不再依赖 fnOS 登录态，也不再注册 app.sock 网关路由。
 
 APPNAME="lanpush"
 APP_DIR="${TRIM_APPDEST}"
@@ -32,8 +34,6 @@ detect_python() {
   return 1
 }
 
-GATEWAY_PREFIX="/app/lanpush"
-SOCKET_PATH="${APP_DIR}/app.sock"
 SERVICE_PORT="${TRIM_SERVICE_PORT:-8080}"
 PYTHON=""
 
@@ -111,7 +111,7 @@ port_ready() {
 wait_ready() {
   local count=0
   while [ "$count" -lt 20 ]; do
-    if [ -S "$SOCKET_PATH" ] && port_ready; then
+    if port_ready; then
       return 0
     fi
     sleep 1
@@ -127,7 +127,6 @@ start_app() {
 
   log_msg "Starting ${APPNAME} (port ${SERVICE_PORT})..."
   cd "$APP_DIR" || fail "启动失败：应用目录不存在（${APP_DIR}）。"
-  [ -w "$APP_DIR" ] || fail "启动失败：应用目录不可写（${APP_DIR}），无法创建网关 Socket app.sock。"
   [ -w "${TRIM_PKGVAR}" ] || fail "启动失败：数据目录不可写（${TRIM_PKGVAR}）。"
 
   PYTHON="$(detect_python)" || fail "启动失败：未找到 Python 3.8 及以上的运行时（python3）。请在应用中心安装 Python 3 应用后重试。"
@@ -136,12 +135,9 @@ start_app() {
   log_msg "Main script: $MAIN_PY"
 
   LANPUSH_NAS_MODE=1 \
-  LANPUSH_GATEWAY=1 \
-  LANPUSH_GATEWAY_PREFIX="$GATEWAY_PREFIX" \
-  LANPUSH_SOCKET="$SOCKET_PATH" \
   LANPUSH_PORT="$SERVICE_PORT" \
     "$PYTHON" "$MAIN_PY" \
-      --gateway --socket "$SOCKET_PATH" --port "$SERVICE_PORT" --no-browser \
+      --port "$SERVICE_PORT" --no-browser \
       >> "$LOG_FILE" 2>&1 &
   local pid=$!
   echo "$pid" > "$PID_FILE"
@@ -157,7 +153,6 @@ start_app() {
 stop_app() {
   log_msg "Stopping ${APPNAME}..."
   if [ ! -f "$PID_FILE" ]; then
-    rm -f "$SOCKET_PATH"
     return 0
   fi
 
@@ -174,7 +169,7 @@ stop_app() {
       kill -KILL "$pid" 2>> "$LOG_FILE" || true
     fi
   fi
-  rm -f "$PID_FILE" "$SOCKET_PATH"
+  rm -f "$PID_FILE"
 }
 
 case "$1" in

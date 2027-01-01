@@ -24,7 +24,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.2.1"
+VERSION = "1.4.2"
 APP_NAME = "LANPush 被控端"
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -33,7 +33,15 @@ IDLE_INTERVAL = 2.0
 MAX_RETRY = 5
 
 # 托盘相关状态，供菜单展示
-STATUS = {"base": "", "last_ok": 0.0, "device": "", "running": True}
+STATUS = {"base": "", "last_ok": 0.0, "device": "", "running": True,
+          "mac": "", "ips": [], "powerAck": "", "macAt": 0.0}
+CFG_LIVE = {"saveDir": "", "server": "", "name": "", "id": ""}  # 内存中的实时配置（托盘改动立即生效）
+# 正在传输的任务数：>0 时推迟升级，避免升级重启打断传输
+BUSY = {"tasks": 0}
+PENDING_UPDATE = {}    # 因传输中而推迟的升级指令，传输结束后执行
+# 主控端要求复核 MAC 时置 True：下一拍心跳重新读取系统真实 MAC 并以 macReal 上报。
+# 不能在同一次请求里读 resp.macCheck（resp 还没返回），那会 NameError 导致永远连不上主控。
+MAC_RECHECK = {"pending": False}
 FORCE_DISCOVER = False  # 托盘「重新寻找主控端」触发立即重新发现
 MANUAL_SERVER = ""      # 托盘「设置主控地址」即时生效的主控 URL
 # 远程升级状态（F19）：后台线程执行下载/替换，心跳线程照常上报进度
@@ -232,10 +240,74 @@ def log(msg: str):
         pass
 
 
+def disk_of(path: str) -> str:
+    """取路径所在盘符，例如 D:\\LAN接收 -> D:"""
+    try:
+        drive = os.path.splitdrive(os.path.abspath(path))[0]
+        return drive.upper() or ""
+    except Exception:
+        return ""
+
+
+def volume_info(path: str) -> dict:
+    """采集磁盘信息。
+
+    返回 {free, total, used, ok}：
+    - ok=False 表示探测失败（磁盘不存在、权限不足、被拔出）
+    - 调用方用 free=-1 表示失败，避免与「真的是 0 字节」混淆
+    """
+    info = {"free": -1, "total": 0, "used": 0, "ok": False, "drive": disk_of(path)}
+    try:
+        import shutil
+
+        usage = shutil.disk_usage(path)
+        info["free"] = int(usage.free)
+        info["total"] = int(usage.total)
+        info["used"] = int(usage.total - usage.free)
+        info["ok"] = True
+    except Exception:
+        pass
+    return info
+
+
+# 选盘门槛：系统保留 / OEM 恢复分区往往只有几百 MB，绝不能选
+MIN_VOLUME_TOTAL = 20 * 1024 * 1024 * 1024   # 候选盘总容量至少 20 GB
+MIN_VOLUME_FREE = 2 * 1024 * 1024 * 1024     # 候选盘剩余空间至少 2 GB
+
+
 def default_save_dir() -> str:
-    """挑一个真正可写的目录"""
-    for d in ("D:\\", "E:\\"):
+    """挑一个真正可写、且容量足够的接收目录。
+
+    v1.3.0 起不再盲目选 D:\\ / E:\\：
+    很多机器的 D: 是「系统保留」分区（总容量仅几百 MB），
+    选它会导致设备只剩余几百 KB 可用空间，分发必然失败。
+    这里要求候选盘总容量 >= 20 GB 且剩余 >= 2 GB，
+    并在合格候选里优先选剩余空间最大的那个。
+    都不合格时回退到 exe 同级的「接收」目录。
+    """
+    # 优先用用户目录下的「桌面\被控\接收」，与日常使用习惯一致，
+    # 也避免往系统盘根目录（C:\LAN接收）里塞文件。
+    home = os.path.join(os.path.expanduser("~"), "Desktop", "被控", "接收")
+    try:
+        os.makedirs(home, exist_ok=True)
+        t = os.path.join(home, ".write_test")
+        with open(t, "wb") as f:
+            f.write(b"1")
+        os.remove(t)
+        vol = volume_info(home)
+        if vol["ok"] and vol["total"] >= MIN_VOLUME_TOTAL and vol["free"] >= MIN_VOLUME_FREE:
+            return home
+    except Exception:
+        pass
+
+    best = None          # (剩余空间, 目录)
+    for d in ("D:\\", "E:\\", "F:\\"):
         if not os.path.isdir(d):
+            continue
+        vol = volume_info(d)
+        if not vol["ok"]:
+            continue
+        if vol["total"] < MIN_VOLUME_TOTAL or vol["free"] < MIN_VOLUME_FREE:
             continue
         cand = os.path.join(d, "LAN接收")
         try:
@@ -244,9 +316,12 @@ def default_save_dir() -> str:
             with open(t, "wb") as f:
                 f.write(b"1")
             os.remove(t)
-            return cand
         except Exception:
             continue
+        if best is None or vol["free"] > best[0]:
+            best = (vol["free"], cand)
+    if best:
+        return best[1]
     fallback = BASE / "接收"
     try:
         fallback.mkdir(parents=True, exist_ok=True)
@@ -255,12 +330,192 @@ def default_save_dir() -> str:
     return str(fallback)
 
 
+def local_ips() -> list:
+    """列出本机 IPv4 地址（尽量完整，用于局域网排查）"""
+    out = []
+    try:
+        host = socket.gethostbyname_ex(socket.gethostname())[2]
+        for ip in host or []:
+            if ip and ip not in out:
+                out.append(ip)
+    except Exception:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("10.255.255.255", 1))
+            ip = s.getsockname()[0]
+            if ip and ip not in out:
+                out.insert(0, ip)
+        finally:
+            s.close()
+    except Exception:
+        pass
+    return out[:8]
+
+
+def local_netmask(ip: str) -> str:
+    """取本机所在网段的子网掩码（用于主控端计算子网广播地址，实现远程开机）。
+
+    主控端在别的机器上，只能靠被控端自己上报掩码；
+    拿不到时退回 255.255.255.255（等价于全局广播）。
+    """
+    ip = str(ip or "")
+    if not ip:
+        return "255.255.255.255"
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("10.255.255.255", 1))
+            local = s.getsockname()[0]
+        finally:
+            s.close()
+    except Exception:
+        local = ip
+
+    # Windows：解析 ipconfig /all，取本机 IPv4 所在行下方的掩码
+    if sys.platform == "win32":
+        try:
+            out = subprocess.run(
+                ["ipconfig", "/all"], capture_output=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout or b""
+            if isinstance(out, bytes):
+                text = out.decode("utf-8", "ignore")
+                if local not in text:
+                    text = out.decode("gbk", "ignore")
+            else:
+                text = str(out)
+            if local in text:
+                lines = text.splitlines()
+                for i, line in enumerate(lines):
+                    if local not in line:
+                        continue
+                    for j in range(i + 1, min(i + 6, len(lines))):
+                        nxt = lines[j]
+                        if ":" not in nxt:
+                            break
+                        val = nxt.split(":", 1)[-1].strip()
+                        val = re.split(r"[(（]", val)[0].strip()
+                        if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", val):
+                            parts = val.split(".")
+                            if all(0 <= int(x) <= 255 for x in parts):
+                                return val
+        except Exception:
+            pass
+        return "255.255.255.255"
+
+    # Linux/macOS：走 ip route
+    try:
+        out = subprocess.run(["ip", "-4", "route", "get", local],
+                             capture_output=True, text=True).stdout or ""
+        m = re.search(r"(\d+\.\d+\.\d+\.\d+/\d+)", out)
+        if m:
+            prefix = int(m.group(1).split("/")[1])
+            mask = (0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF
+            return "%d.%d.%d.%d" % (
+                (mask >> 24) & 0xFF, (mask >> 16) & 0xFF, (mask >> 8) & 0xFF, mask & 0xFF)
+    except Exception:
+        pass
+    return "255.255.255.255"
+
+
+def _ipconfig_macs() -> list:
+    """从 ipconfig /all 解析出所有网卡的物理地址（按出现顺序）。
+
+    返回形如 ["40-16-7E-AB-66-78", ...]。
+    刻意不用「物理地址 / Physical Address」这类关键词——中文系统里
+    ipconfig 是 GBK 编码，按关键词匹配容易踩到本地化差异；
+    这里改用「冒号后是 MAC 格式」这一与语言无关的特征。
+    """
+    out = []
+    try:
+        raw = subprocess.run(
+            ["ipconfig", "/all"], capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout or b""
+        if isinstance(raw, bytes):
+            text = raw.decode("utf-8", "ignore")
+            if "�" in text or not any(c.isascii() and c.isalpha() for c in text):
+                text = raw.decode("gbk", "ignore")
+        else:
+            text = str(raw)
+        pat = re.compile(r"^([0-9A-Fa-f]{2}(?:[-:][0-9A-Fa-f]{2}){5})\s*$")
+        for line in text.splitlines():
+            if ":" not in line:
+                continue
+            # 只取「冒号后整段就是 MAC」的行；
+            # 用正则搜索整行会误匹配 DHCPv6 DUID（00-01-00-01-...）这类非网卡地址
+            val = line.split(":", 1)[-1].strip()
+            m = pat.match(val)
+            if not m:
+                continue
+            hexs = re.split(r"[-:]", m.group(1))
+            mac = "-".join(h.upper() for h in hexs)
+            if mac not in out:
+                out.append(mac)
+    except Exception:
+        pass
+    return out
+
+
+def local_mac(force: bool = False) -> str:
+    """取本机主网卡 MAC（大写带分隔符，如 40-16-7E-AB-66-78）。
+
+    v1.4.0 修正一个致命 bug：
+    之前用 uuid.getnode() 再按 i=0..5 从低位取字节拼装，
+    得到的是**字节序颠倒**的地址（真实 40-16-7E-AB-66-78 被报成 78-66-AB-7E-16-40）。
+    MAC 写反会让 Wake-on-LAN 魔术包发到不存在的网卡 —— 远程开机永远无效，
+    而走 IP 心跳的远程关机不受影响，正好表现为「关机能用、开机不行」。
+
+    现在优先解析 ipconfig /all 取真实物理网卡地址（与系统显示一致），
+    并跳过虚拟网卡（随机地址：首字节 bit1 置 1）。
+    结果缓存 60 秒，避免每次心跳都跑 ipconfig。
+    """
+    if not force:
+        cached = STATUS.get("mac", "")
+        if cached and (time.time() - STATUS.get("macAt", 0)) < 60:
+            return cached
+    macs = _ipconfig_macs()
+    # 过滤虚拟/随机网卡：本地管理位（首字节 bit1）置 1 的是随机生成地址
+    real = []
+    for m in macs:
+        try:
+            first = int(m.split("-")[0], 16)
+        except Exception:
+            continue
+        if first & 0x02:
+            continue
+        real.append(m)
+    result = ""
+    if real:
+        result = real[0]
+    else:
+        # 兜底：uuid.getnode()，注意字节序要用大端
+        try:
+            node = uuid.getnode()
+            if node and not (node >> 40) & 0x01:
+                b = [(node >> (8 * (5 - i))) & 0xFF for i in range(6)]
+                result = "-".join("%02X" % x for x in b)
+        except Exception:
+            pass
+        if not result and macs:
+            result = macs[0]
+    if result:
+        STATUS["mac"] = result
+        STATUS["macAt"] = time.time()
+    return result
+
+
 def default_id() -> str:
     try:
         hostname = socket.gethostname()
     except Exception:
         hostname = "PC"
-    raw = hostname + "-" + format(uuid.getnode(), "x")[-6:]
+    # 用真实 MAC 的后 3 字节做设备 ID 后缀（与网卡地址一致，便于人工识别设备）
+    mac = local_mac()
+    tail = mac.replace("-", "")[-6:] if mac else format(uuid.getnode(), "x")[-6:]
+    raw = hostname + "-" + tail
     return raw
 
 
@@ -290,6 +545,22 @@ def load_config() -> dict:
         cfg["name"] = osname or "PC"
     if not cfg.get("saveDir"):
         cfg["saveDir"] = default_save_dir()
+    else:
+        # 自愈：旧版本可能把接收目录选到了「系统保留」这类几百 MB 的小分区
+        # （表现为设备只剩几百 KB 可用空间，分发必然失败），
+        # 或者直接落在盘根目录（如 C:\LAN接收）。
+        # 这两种情况都自动改到一个够用且好找的目录；
+        # 用户手工设过的大容量目录不受影响。
+        cur = str(cfg["saveDir"])
+        vol = volume_info(cur)
+        small = bool(vol["ok"] and vol["total"] < MIN_VOLUME_TOTAL)
+        at_root = os.path.dirname(os.path.abspath(cur)) == os.path.abspath(disk_of(cur) + os.sep)
+        if small or at_root:
+            newdir = default_save_dir()
+            if os.path.abspath(newdir) != os.path.abspath(cur):
+                why = "所在盘容量仅 %s" % human(vol["total"]) if small else "直接位于盘根目录"
+                log("接收目录 %s %s，已自动改到 %s" % (cur, why, newdir))
+                cfg["saveDir"] = newdir
     cfg.pop("token", None)  # v1.2.0 起不再使用访问令牌，清理历史配置
     save_config(cfg)
     return cfg
@@ -774,9 +1045,30 @@ def place_file(part: Path, final: Path, overwrite: bool, skip_existing: bool) ->
     return "saved"
 
 
+def handle_power(action: str) -> None:
+    """处理主控端下发的远程电源指令。
+
+    - shutdown：立即关机（Windows 走 shutdown /s /t 0）
+    - restart：重启
+    指令由主控端在心跳应答里下发，同一条指令只执行一次。
+    """
+    act = str(action or "").strip().lower()
+    if act not in ("shutdown", "restart"):
+        return
+    if sys.platform != "win32":
+        log("远程电源指令 %s 仅支持 Windows" % act)
+        return
+    cmd = ["shutdown", "/s", "/t", "0"] if act == "shutdown" else ["shutdown", "/r", "/t", "0"]
+    log("执行远程%s：%s" % ("关机" if act == "shutdown" else "重启", " ".join(cmd)))
+    try:
+        subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as e:
+        log("远程%s失败：%s" % (act, e))
+
+
 def run_task(base, aid, task, cfg) -> None:
     tid = task["id"]
-    dest = Path(task.get("dir") or cfg["saveDir"])
+    dest = Path(task.get("dir") or CFG_LIVE.get("saveDir") or cfg["saveDir"])
     try:
         dest.mkdir(parents=True, exist_ok=True)
     except Exception as e:
@@ -787,6 +1079,19 @@ def run_task(base, aid, task, cfg) -> None:
 
     files = task.get("files", [])
     cancelled = {"v": False}
+
+    # 落盘前预检：接收目录所在盘剩余空间必须容得下本次全部文件。
+    # 少了这一步，D 盘只剩几百 KB 时会传到一半失败，用户只看到「传输失败」。
+    need = sum(int(f.get("size") or 0) for f in files)
+    if need > 0:
+        vol = volume_info(str(dest))
+        if vol["ok"] and vol["free"] < need:
+            msg = "接收目录空间不足：需要 %s，%s 仅剩 %s" % (
+                human(need), vol["drive"] or "目标盘", human(vol["free"]))
+            log(msg)
+            r = Reporter(base, aid, tid, {})
+            r.flush(force=True, status="error", msg=msg)
+            return
     rep = Reporter(
         base, aid, tid,
         {str(f.get("rel") or f.get("name")): {"done": 0, "size": f["size"], "st": "pending"} for f in files},
@@ -951,11 +1256,25 @@ def download_release(base, u):
 
 
 def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path) -> Path:
-    """生成独立的 PowerShell 替换助手：等旧进程退出 → 备份 → 覆盖 → 重启 → 失败回滚"""
+    """生成独立的 PowerShell 替换助手。
+
+    策略（v1.4.0 修正）：**不覆盖正在运行的 exe**。
+    早期版本直接 Copy-Item 覆盖同名 exe，Windows 上会导致：
+      1) 正在运行的 exe 被改写后，新进程启动时 PyInstaller onefile
+         引导器与被占用的文件句柄冲突，进程卡在引导阶段（只有 1 个线程、CPU 为 0）；
+      2) 文件名永远停在旧版本（内容是新版、名字是旧版），版本号与文件名对不上。
+
+    现在改为：
+      1) 等旧进程退出；
+      2) 把新版复制成**带新版本号的新文件名**（如 LANPush-Agent-1.4.1.exe）；
+      3) 启动新文件名的 exe；
+      4) 等待新版心跳确认（最多 90 秒）；
+      5) 成功 → 清理旧 exe 与临时文件；失败 → 启动旧 exe 回滚。
+    """
     folder = DATA / ".update"
     folder.mkdir(parents=True, exist_ok=True)
     helper = folder / "replace.ps1"
-    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Bak,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
+    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Target,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
 $ErrorActionPreference = 'Stop'
 $Base = $Base.TrimEnd('/')
 function Report($status, $msg, $ver) {
@@ -965,24 +1284,26 @@ function Report($status, $msg, $ver) {
   } catch {}
 }
 function Rollback($reason) {
+  # old exe was never overwritten, just restart it
   try {
-    if (Test-Path -LiteralPath $Bak) {
-      Copy-Item -LiteralPath $Bak -Destination $Exe -Force
-      Start-Process -FilePath $Exe
-    }
+    if (Test-Path -LiteralPath $Exe) { Start-Process -FilePath $Exe -ArgumentList @('--server', $Base) }
   } catch {}
+  try { if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue } } catch {}
   Report 'rolled_back' $reason ''
 }
-for ($i=0; $i -lt 60; $i++) {
+# 1) wait for the old process to exit (max 60s)
+for ($i=0; $i -lt 120; $i++) {
   if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) { break }
   Start-Sleep -Milliseconds 500
 }
 if (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) { Report 'failed' 'old agent did not exit' ''; exit 1 }
-try { Copy-Item -LiteralPath $Exe -Destination $Bak -Force } catch { Report 'failed' ('backup failed: ' + $_.Exception.Message) ''; exit 1 }
-try { Copy-Item -LiteralPath $New -Destination $Exe -Force } catch { Rollback ('replace failed: ' + $_.Exception.Message); exit 1 }
-try { Start-Process -FilePath $Exe } catch { Rollback ('restart failed: ' + $_.Exception.Message); exit 1 }
+# 2) copy to a NEW versioned filename (never overwrite a running exe)
+try { Copy-Item -LiteralPath $New -Destination $Target -Force } catch { Rollback ('copy failed: ' + $_.Exception.Message); exit 1 }
+# 3) start the new exe with the host address
+try { Start-Process -FilePath $Target -ArgumentList @('--server', $Base) } catch { Rollback ('restart failed: ' + $_.Exception.Message); exit 1 }
+# 4) wait for the new version heartbeat (max 90s)
 $ok = $false
-for ($i=0; $i -lt 60; $i++) {
+for ($i=0; $i -lt 90; $i++) {
   Start-Sleep -Seconds 1
   try {
     $v = [uri]::EscapeDataString($Aid)
@@ -992,8 +1313,22 @@ for ($i=0; $i -lt 60; $i++) {
     if ($r.ok) { $ok = $true; break }
   } catch {}
 }
-if ($ok) { Report 'done' '' $TargetVer } else { Rollback 'no new-version heartbeat within 60s' }
+if ($ok) {
+  # 5) success: remove old exe and temp files
+  try { Copy-Item -LiteralPath $Exe -Destination ($Exe + '.bak') -Force -ErrorAction SilentlyContinue } catch {}
+  try { Remove-Item -LiteralPath $Exe -Force -ErrorAction SilentlyContinue } catch {}
+  try { Remove-Item -LiteralPath $New -Force -ErrorAction SilentlyContinue } catch {}
+  Report 'done' '' $TargetVer
+} else {
+  Rollback 'no new-version heartbeat within 90s'
+}
 '''
+    # 脚本必须是纯 ASCII：PowerShell 5.1 读 UTF-8 无 BOM 脚本会乱码，
+    # 而这里一旦混入中文就会在写文件时抛 UnicodeEncodeError。
+    try:
+        script.encode("ascii")
+    except UnicodeEncodeError:
+        script = script.encode("ascii", "ignore").decode("ascii")
     helper.write_text(script, encoding="ascii")
     return helper
 
@@ -1018,8 +1353,12 @@ def apply_update(base, aid, u):
             report_update_status(base, aid, uid, "failed", 100, msg)
             return
         exe = Path(sys.executable).resolve()
-        bak = exe.with_name(exe.name + ".bak")
-        helper = write_replace_helper(base, aid, uid, ver, exe, new, bak)
+        # 新版本用带版本号的新文件名，不覆盖正在运行的 exe
+        stem = exe.stem
+        if stem.lower().startswith("lanpush-agent"):
+            stem = "LANPush-Agent"
+        target_exe = exe.with_name("%s-%s.exe" % (stem, ver))
+        helper = write_replace_helper(base, aid, uid, ver, exe, new, target_exe)
         with UPDATE_LOCK:
             UPDATE_STATE["status"] = "restarting"
             UPDATE_STATE["pct"] = 100
@@ -1027,14 +1366,14 @@ def apply_update(base, aid, u):
         # 预先落盘 token：重启后的新进程会读出来上报，
         # 主控端据此确认「确实换成了新 exe」，而不是靠版本号字符串比对。
         write_upgrade_token(str(u.get("token") or uid))
-        log("已拉起替换助手，准备重启为 v%s" % ver)
+        log("已拉起替换助手，准备以 v%s 重启（%s）" % (ver, target_exe.name))
         # 注意：不能用 DETACHED_PROCESS(0x8)——它会让 powershell.exe -File 静默跳过脚本直接退出，
         # 替换助手看似拉起却什么都不做。CREATE_NO_WINDOW 才是正确的「不弹黑框」方式。
         flags = 0x00000200 | 0x08000000  # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
         try:
             proc = subprocess.Popen(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
-                 str(os.getpid()), str(exe), str(new), str(bak), base, aid, uid, ver,
+                 str(os.getpid()), str(exe), str(new), str(target_exe), base, aid, uid, ver,
                  str(u.get("token") or uid)],
                 creationflags=flags, close_fds=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -1073,8 +1412,15 @@ def main():
 
     aid = cfg["id"]
     STATUS["device"] = cfg["name"]
+    STATUS["mac"] = local_mac()
+    STATUS["ips"] = local_ips()
+    STATUS["netmask"] = local_netmask(STATUS["ips"][0] if STATUS["ips"] else "")
+    CFG_LIVE.update({"saveDir": cfg["saveDir"], "server": cfg.get("server") or "",
+                     "name": cfg["name"], "id": aid})
     log("%s %s 启动，机器名 %s" % (APP_NAME, VERSION, cfg["name"]))
     log("接收目录：%s" % cfg["saveDir"])
+    if STATUS["mac"]:
+        log("本机 MAC：%s　IP：%s" % (STATUS["mac"], "、".join(STATUS["ips"]) or "-"))
     repair_autostart_path()
 
     base = cfg.get("server") or ""
@@ -1115,22 +1461,32 @@ def main():
                 cfg["name"] = osname
                 STATUS["device"] = osname
                 save_config(cfg)
-            free = 0
-            try:
-                import shutil
-
-                free = shutil.disk_usage(cfg["saveDir"]).free
-            except Exception:
-                pass
+            # 接收目录以内存中的实时配置为准（托盘改目录后下一次心跳立即生效）
+            save_dir = CFG_LIVE.get("saveDir") or cfg["saveDir"]
+            vol = volume_info(save_dir)
             with UPDATE_LOCK:
                 upg = dict(UPDATE_STATE) if UPDATE_STATE else None
+            # 上一拍主控端要求复核 MAC：这一拍重读权威值（只读一次，不每拍跑 ipconfig）
+            mac_real = ""
+            if MAC_RECHECK.get("pending"):
+                MAC_RECHECK["pending"] = False
+                mac_real = local_mac(force=True)
+                if mac_real:
+                    STATUS["mac"] = mac_real
             resp = post_json(
                 base.rstrip("/") + "/api/sync",
-                {"id": aid, "name": cfg["name"], "saveDir": cfg["saveDir"], "free": free,
+                {"id": aid, "name": cfg["name"], "saveDir": save_dir,
+                 "free": vol["free"], "diskTotal": vol["total"], "diskUsed": vol["used"],
+                 "diskOk": vol["ok"], "diskDrive": vol["drive"],
+                 "mac": STATUS.get("mac", ""), "ips": STATUS.get("ips", []),
+                 "netmask": STATUS.get("netmask", ""),
+                 "macReal": mac_real,
                  "ver": VERSION, "upg": upg, "cap": "upg", "upgToken": read_upgrade_token(),
                  "autoStart": autostart_enabled(), "mem": round(process_memory_mb(), 1)},
                 timeout=15,
             )
+            if resp.get("macCheck"):
+                MAC_RECHECK["pending"] = True
             server_url = resp.get("server") or base
             if server_url and server_url != base:
                 base = server_url
@@ -1140,6 +1496,11 @@ def main():
             STATUS["base"] = base
             STATUS["last_ok"] = time.time()
             tasks = resp.get("tasks") or []
+            power = str(resp.get("power") or "")
+            if power and power != STATUS.get("powerAck", ""):
+                STATUS["powerAck"] = power
+                log("收到远程指令：%s" % power)
+                handle_power(power)
             upd = resp.get("update")
             if isinstance(upd, dict) and upd.get("id") and upd["id"] not in UPDATE_DONE_IDS:
                 with UPDATE_LOCK:
@@ -1152,7 +1513,18 @@ def main():
                         })
                 if needs_start:
                     log("收到远程升级指令：v%s" % upd.get("version", "?"))
-                    threading.Thread(target=apply_update, args=(server_url or base, aid, upd), daemon=True).start()
+                    if BUSY["tasks"] > 0:
+                        # 正在传输中：先记下来，等任务跑完再升级，
+                        # 否则替换重启会打断传输，导致文件传到一半。
+                        PENDING_UPDATE.update({"id": upd.get("id", ""),
+                                               "version": upd.get("version", ""),
+                                               "url": upd.get("url", ""),
+                                               "size": upd.get("size", 0),
+                                               "sha256": upd.get("sha256", ""),
+                                               "token": upd.get("token", "")})
+                        log("当前正在传输文件，升级已推迟到传输结束后执行")
+                    else:
+                        threading.Thread(target=apply_update, args=(server_url or base, aid, upd), daemon=True).start()
         except Exception as e:
             fail_streak += 1
             log("连接主控端失败（第 %d 次）：%s" % (fail_streak, e))
@@ -1165,6 +1537,13 @@ def main():
             continue
 
         if not tasks:
+            # 空闲时也检查推迟的升级（任务可能已完成或被取消）
+            if PENDING_UPDATE and BUSY["tasks"] == 0:
+                pend = dict(PENDING_UPDATE)
+                PENDING_UPDATE.clear()
+                log("传输已结束，开始执行推迟的升级：v%s" % pend.get("version", "?"))
+                threading.Thread(target=apply_update, args=(base, aid, pend), daemon=True).start()
+                return
             for _ in range(int(IDLE_INTERVAL)):
                 if not STATUS["running"]:
                     return
@@ -1175,10 +1554,20 @@ def main():
         for t in tasks:
             if not STATUS["running"]:
                 return
+            BUSY["tasks"] += 1
             try:
                 run_task(base, aid, t, cfg)
             except Exception as e:
                 log("任务异常：%s" % e)
+            finally:
+                BUSY["tasks"] = max(0, BUSY["tasks"] - 1)
+        # 传输全部结束，执行之前推迟的升级
+        if PENDING_UPDATE and BUSY["tasks"] == 0:
+            pend = dict(PENDING_UPDATE)
+            PENDING_UPDATE.clear()
+            log("传输已结束，开始执行推迟的升级：v%s" % pend.get("version", "?"))
+            threading.Thread(target=apply_update, args=(base, aid, pend), daemon=True).start()
+            return
         time.sleep(0.5)
 
 
@@ -1273,14 +1662,60 @@ def _tray_main():
             else:
                 msgbox("设置开机自启失败，请检查系统权限。", APP_NAME)
 
+    def set_save_dir():
+        """托盘菜单：设置接收目录（写配置后立即生效）"""
+        try:
+            cur = load_config().get("saveDir") or ""
+        except Exception:
+            cur = ""
+        val = input_box(
+            "请输入接收目录的完整路径，例如 C:\\Users\\Administrator\\Desktop\\被控\\接收",
+            "设置接收目录", cur)
+        if not val:
+            return
+        val = val.strip().strip('"')
+        if not val:
+            return
+        try:
+            p = Path(val)
+            p.mkdir(parents=True, exist_ok=True)
+            t = p / ".write_test"
+            with open(t, "wb") as f:
+                f.write(b"1")
+            t.unlink(missing_ok=True)
+        except Exception as e:
+            msgbox("无法使用该目录：%s" % str(e)[:120], APP_NAME)
+            return
+        cfg = load_config()
+        cfg["saveDir"] = str(p)
+        save_config(cfg)
+        # 同步更新内存中的配置，让下一次心跳立即上报新目录（不必重启被控端）
+        global CFG_LIVE
+        CFG_LIVE["saveDir"] = str(p)
+        vol = volume_info(str(p))
+        space = ("%s / 共 %s" % (human(vol["free"]), human(vol["total"]))) if vol["ok"] else "无法获取"
+        log("接收目录已改为：%s（可用 %s）" % (p, space))
+        msgbox("接收目录已改为：\n%s\n\n可用空间：%s" % (p, space), APP_NAME)
+
     def show_status():
         mem = process_memory_mb()
         cpu = process_cpu_percent()
         net = (NET_STATS["down"] + NET_STATS["up"]) / 1048576.0
+        cfg = load_config()
+        sd = CFG_LIVE.get("saveDir") or cfg.get("saveDir") or ""
+        vol = volume_info(sd)
+        if vol["ok"]:
+            space = "%s 可用 / 共 %s（%s）" % (
+                human(vol["free"]), human(vol["total"]), vol["drive"] or "-")
+        else:
+            space = "无法获取"
         msgbox(
-            "%s\n\n%s\n版本：%s\n内存：%.0f MB\nCPU：%.1f%%\n累计流量：%.2f MB\n开机自启：%s"
+            "%s\n\n%s\n版本：%s\n内存：%.0f MB\nCPU：%.1f%%\n累计流量：%.2f MB\n开机自启：%s\n"
+            "接收目录：%s\n可用空间：%s\nMAC：%s\nIP：%s"
             % (APP_NAME, _status_line(), VERSION, mem, cpu, net,
-               "已开启" if autostart_enabled() else "未开启"),
+               "已开启" if autostart_enabled() else "未开启",
+               sd or "-", space, STATUS.get("mac") or "-",
+               "、".join(STATUS.get("ips") or []) or "-"),
             APP_NAME,
         )
 
@@ -1292,6 +1727,7 @@ def _tray_main():
         (1001, "查看状态", show_status),
         (1002, "重新寻找主控端", rediscover),
         (1006, "设置主控地址", set_server),
+        (1008, "设置接收目录", set_save_dir),
         (1003, "查看运行日志", show_log),
         (1007, autostart_label, toggle_autostart),
         (1004, None, None),

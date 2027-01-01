@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "安装后可在「飞牛文件管理 → lanpush/repo」放入待分发文件，控制台通过应用中心入口打开（受 NAS 登录态保护）。Windows 被控端会自动发现 NAS 主控地址。"
+        "helpText": "安装后可在「飞牛文件管理 → lanpush/repo」放入待分发文件，控制台在局域网内用浏览器直接打开 http://<NAS_IP>:8080/。Windows 被控端会自动发现 NAS 主控地址。"
       }
     ]
   }

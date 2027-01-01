@@ -262,7 +262,8 @@ button:disabled { cursor: not-allowed; }
 .host-card { padding: 10px; border-radius: 11px; background: var(--bg-fill); }
 .host-row { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--label-secondary); }
 .host-row + .host-row { margin-top: 5px; }
-.host-row b { color: var(--label); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-row span { flex: 0 0 auto; white-space: nowrap; }
+.host-row b { color: var(--label); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; text-align: right; }
 .side-link {
   width: 100%; min-height: 36px; margin-top: 6px; padding: 0 10px; border-radius: 9px;
   display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; font-weight: 500; color: var(--blue);
@@ -316,6 +317,8 @@ a.side-link { text-decoration: none; }
 .text-btn.muted:hover { background: var(--bg-fill); }
 .text-btn.danger { color: var(--red-text); }
 .text-btn.danger:hover { background: var(--red-tint); }
+.text-btn:disabled { color: var(--label-tertiary); background: transparent; cursor: not-allowed; opacity: 0.5; }
+.text-btn:disabled:hover { background: transparent; }
 .group-body { padding: 13px 14px; flex: 1 1 auto; min-height: 0; }
 .group-body.tight { padding: 6px; }
 .group-body.flush { padding: 0; }
@@ -595,6 +598,32 @@ a.side-link { text-decoration: none; }
 
 /* 设备卡片 */
 .dev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 13px; }
+
+/* 运行日志 */
+.log-list {
+  display: flex; flex-direction: column; gap: 1px; border-radius: 12px; overflow: hidden;
+  background: var(--separator); box-shadow: 0 0 0 1px var(--separator);
+  max-height: calc(100vh - 230px); overflow-y: auto;
+}
+.log-row {
+  display: grid; grid-template-columns: 74px 1fr; gap: 12px; align-items: baseline;
+  padding: 8px 13px; background: var(--bg-secondary); font-size: 0.8125rem; line-height: 1.5;
+}
+.log-row time { color: var(--label-tertiary); font-variant-numeric: tabular-nums; font-size: 0.75rem; }
+.log-row span { color: var(--label); overflow-wrap: anywhere; }
+.log-row.warn span { color: var(--orange-text); }
+.log-row.error span { color: var(--red-text); }
+.log-row .log-tag {
+  display: inline-block; min-width: 42px; margin-right: 7px; padding: 1px 6px; border-radius: 5px;
+  background: var(--bg-fill); color: var(--label-secondary); font-size: 0.6875rem; font-weight: 600;
+  text-align: center; vertical-align: 1px;
+}
+.log-row.warn .log-tag { background: var(--orange-tint); color: var(--orange-text); }
+.log-row.error .log-tag { background: var(--red-tint); color: var(--red-text); }
+@media (max-width: 720px) {
+  .log-row { grid-template-columns: 60px 1fr; gap: 9px; padding: 7px 11px; }
+  .log-list { max-height: none; }
+}
 .dev-card { padding: 14px; border-radius: 12px; background: var(--bg-secondary); box-shadow: 0 0 0 1px var(--separator); }
 .dev-card.off .dev-avatar { background: var(--bg-fill); color: var(--label-tertiary); }
 .dev-card-top { display: flex; align-items: center; gap: 10px; }
@@ -607,8 +636,13 @@ a.side-link { text-decoration: none; }
 .dev-card-meta { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--separator); display: grid; gap: 6px; font-size: 0.75rem; color: var(--label-secondary); }
 .dev-card-meta div { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .dev-card-meta b { color: var(--label); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dev-card-actions { margin-top: 10px; display: flex; align-items: center; gap: 6px; }
-.dev-card-actions .text-btn { min-height: 32px; padding: 0 8px; font-size: 0.75rem; }
+.dev-card-meta b.wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.dev-card-actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+.dev-card-actions .text-btn {
+  flex: 1 1 0; min-height: 34px; padding: 0 8px; font-size: 0.75rem;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+}
+.dev-card-actions .text-btn svg { flex: 0 0 auto; }
 
 /* F19 版本与升级 */
 .upgrade-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 14px; align-items: start; }
@@ -700,6 +734,71 @@ a.side-link { text-decoration: none; }
 .alert-btn.primary:hover { background: var(--blue-press); }
 .alert-btn.destructive { background: var(--red-fill); color: #fff; }
 .alert-btn.destructive:hover { filter: brightness(0.93); }
+
+/* 版本更新视图 */
+.upd-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+.upd-grid > .group { min-height: 320px; max-height: 460px; }
+.upd-grid > .group > .group-body { overflow-y: auto; }
+.upd-info { padding: 4px 16px 14px; font-size: 0.8125rem; color: var(--label-secondary); line-height: 1.5; }
+.ver-row {
+  display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+  padding: 9px 0; border-bottom: 1px solid var(--separator);
+}
+.ver-row:last-of-type { border-bottom: 0; }
+.ver-row b { color: var(--label); font-weight: 600; text-align: right; }
+.ver-tag {
+  font-style: normal; font-size: 0.6875rem; font-weight: 500;
+  color: var(--blue); background: var(--blue-tint);
+  padding: 1px 6px; border-radius: 6px; margin-left: 4px; white-space: nowrap;
+}
+.ver-note {
+  margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+  background: var(--blue-tint); color: var(--label-secondary); font-size: 0.75rem; line-height: 1.55;
+}
+.ver-note b { color: var(--label); }
+.upd-banner {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border-bottom: 1px solid var(--separator); background: var(--bg-tertiary);
+}
+.upd-banner .upd-pct { font-size: 1.375rem; font-weight: 700; letter-spacing: -0.02em; min-width: 58px; color: var(--blue); font-variant-numeric: tabular-nums; }
+.upd-banner.done .upd-pct { color: var(--green-text); }
+.upd-banner .upd-count { font-size: 0.75rem; color: var(--label-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.upd-bar { height: 7px; border-radius: 4px; background: var(--bg-fill); overflow: hidden; flex: 1 1 auto; }
+.upd-bar i { display: block; height: 100%; background: var(--blue-fill); border-radius: inherit; transition: width 300ms ease; }
+.upd-banner.done .upd-bar i, .upd-item.done .upd-bar i { background: var(--green); }
+.upd-list { padding: 2px 14px 8px; }
+.upd-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; align-items: baseline;
+  padding: 10px 0; border-bottom: 1px solid var(--separator);
+}
+.upd-item:last-child { border-bottom: 0; }
+.upd-name { font-size: 0.875rem; font-weight: 600; color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upd-ver { font-size: 0.75rem; font-weight: 500; color: var(--label-tertiary); margin-left: 6px; }
+.upd-st { font-size: 0.75rem; font-weight: 600; color: var(--label-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.upd-item.running .upd-st { color: var(--blue); }
+.upd-item.done .upd-st { color: var(--green-text); }
+.upd-item.failed .upd-st { color: var(--red-text); }
+.upd-item .upd-bar { grid-column: 1 / -1; height: 5px; }
+.upd-item .upd-msg { grid-column: 1 / -1; font-size: 0.75rem; color: var(--label-secondary); overflow-wrap: anywhere; }
+.upd-empty { padding: 30px 16px; text-align: center; color: var(--label-secondary); font-size: 0.8125rem; line-height: 1.55; }
+.upd-btn {
+  min-height: 38px; padding: 0 16px; border-radius: 9px; font-size: 0.875rem; font-weight: 600;
+  background: var(--blue-fill); color: #fff; white-space: nowrap; flex: 0 0 auto;
+  box-shadow: 0 1px 6px rgba(0, 122, 255, 0.22);
+  transition: background 140ms ease, transform 100ms ease-out, opacity 140ms ease;
+}
+.upd-btn:hover { background: var(--blue-press); }
+.upd-btn:active { transform: scale(0.97); }
+.upd-btn.destructive { background: var(--red-fill); box-shadow: none; }
+.upd-btn.destructive:hover { filter: brightness(0.93); }
+.upd-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.nav-count.upd { background: var(--blue-tint); color: var(--blue); animation: upd-pulse 1.4s ease-in-out infinite; }
+.nav-btn[aria-selected="true"] .nav-count.upd { background: rgba(255,255,255,0.26); color: #fff; }
+@keyframes upd-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+@media (max-width: 1180px) {
+  .upd-grid { grid-template-columns: minmax(0, 1fr); }
+  .upd-grid > .group { min-height: 0; max-height: none; }
+}
 
 /* Toast */
 .toast-area { position: fixed; right: 20px; bottom: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
@@ -876,6 +975,15 @@ a.side-link { text-decoration: none; }
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         设备列表
         <span class="nav-count" id="navDevCount">0</span>
+      </button>
+      <button class="nav-btn" data-view="logs" aria-selected="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M5 3.5h5.5L14 7v7.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 9h5M6.5 12h3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        运行日志
+      </button>
+      <button class="nav-btn" data-view="update" aria-selected="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M15 9a6 6 0 1 1-1.76-4.24M15 2.8v3.2h-3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        版本更新
+        <span class="nav-count" id="navUpdBadge" hidden></span>
       </button>
     </div>
     <div class="sidebar-foot">
@@ -1077,6 +1185,48 @@ a.side-link { text-decoration: none; }
         <div class="dev-grid" id="devGrid"></div>
       </section>
 
+      <section class="view" id="view-logs" aria-label="运行日志">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">运行日志</h1>
+            <p class="sub">主控端运行期间的实时记录：设备上线、分发、远程电源指令与版本升级。</p>
+          </div>
+          <div class="view-actions">
+            <button class="secondary-btn" onclick="loadLogs()">刷新</button>
+            <button class="secondary-btn" onclick="clearLogs()">清空</button>
+          </div>
+        </div>
+        <div class="log-list" id="logList"></div>
+      </section>
+
+      <!-- ========== 视图 5：版本更新（主控内置被控端升级包 + 静默更新进度） ========== -->
+      <section class="view" id="view-update" aria-label="版本更新">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">版本更新</h1>
+            <p class="sub">主控端自带同版本被控端升级包：替换主控端后，全部被控端自动静默升级。</p>
+          </div>
+          <div class="view-actions">
+            <span class="badge off" id="updBadge">静默更新未开启</span>
+            <button class="upd-btn" id="updToggle" onclick="toggleSilent()">开启静默更新</button>
+            <button class="secondary-btn" onclick="poll()">刷新</button>
+          </div>
+        </div>
+        <div class="upd-grid">
+          <div class="group" aria-label="版本信息">
+            <div class="group-head"><span class="group-title">版本信息</span></div>
+            <div class="group-body flush"><div class="upd-info" id="updInfo"></div></div>
+          </div>
+          <div class="group" aria-label="升级进度">
+            <div class="group-head">
+              <span class="group-title">升级进度</span>
+              <span class="t-cap secondary" id="updProgressText" style="margin-left:auto"></span>
+            </div>
+            <div class="group-body flush"><div id="updRows"></div></div>
+          </div>
+        </div>
+      </section>
+
     </div>
   </main>
 </div>
@@ -1210,7 +1360,7 @@ function toggleNotify() {
 }
 
 /* ---------- 导航 ---------- */
-var VIEWS = ["compose", "history", "devices"];
+var VIEWS = ["compose", "history", "devices", "logs", "update"];
 function showView(v) {
   ui.view = v;
   VIEWS.forEach(function (name) { $("view-" + name).classList.toggle("active", name === v); });
@@ -1219,6 +1369,14 @@ function showView(v) {
   });
   $("content").scrollTop = 0;
   closeMenu();
+  // 视图写入地址栏 hash，刷新/收藏可直达（如 #update）
+  try {
+    if (location.hash !== "#" + v) history.replaceState(null, "", v === "compose" ? location.pathname + location.search : "#" + v);
+  } catch (e) {}
+  // 切到运行日志时自动拉一次最新内容
+  if (v === "logs") loadLogs();
+  // 切到版本更新时立即刷新一次状态与进度
+  if (v === "update") { renderUpdateView(); poll(); }
 }
 document.querySelectorAll(".nav-btn, .tab-btn").forEach(function (b) {
   b.addEventListener("click", function () { showView(b.dataset.view); });
@@ -1310,6 +1468,11 @@ function demoState() {
       online: on, saveDir: "D:\\LAN接收",
       free: (i === 6 ? 6 : 180 + (i * 37) % 400) * 1024 * 1024 * 1024,
       freeText: (i === 6 ? 6 : 180 + (i * 37) % 400) + " GB",
+      diskTotal: (i === 6 ? 6 : 180 + (i * 37) % 400) * 1024 * 1024 * 1024,
+      diskTotalText: (i === 6 ? 6 : 180 + (i * 37) % 400) + " GB",
+      diskDrive: "D:", diskOk: true,
+      mac: "40-16-7E-AB-" + String(1000 + i).slice(-4),
+      ips: ["192.168.1." + (21 + i)],
       ver: old ? "1.0.1" : "1.0.3", ago: on ? 1 + (i % 4) : 240 + i * 7
     };
   });
@@ -1346,10 +1509,20 @@ function demoState() {
       time: t / 1000, timeText: new Date(t).toLocaleString("zh-CN", { hour12: false })
     });
   }
+  var updRows = [
+    { aid: "AG-1003", name: "车间-台式A", from: "1.4.1", to: "1.4.2", status: "done", pct: 100, msg: "" },
+    { aid: "AG-1004", name: "车间-台式B", from: "1.4.1", to: "1.4.2", status: "downloading", pct: 62, msg: "正在下载新版本 9.4 MB" },
+    { aid: "AG-1005", name: "财务-01", from: "1.4.1", to: "1.4.2", status: "pending", pct: 0, msg: "" },
+    { aid: "AG-1011", name: "研发-笔记本01", from: "1.4.1", to: "1.4.2", status: "restarting", pct: 100, msg: "正在替换并重启" },
+    { aid: "AG-1018", name: "备用机-01", from: "1.4.1", to: "1.4.2", status: "pending", pct: 0, msg: "" }
+  ];
   var s = {
-    app: "LANPush", version: "1.2.1",
-    host: { url: "http://192.168.1.100:8080", repo: "C:\\LANPush\\待分发", hostname: "主控电脑-DESKTOP" },
+    app: "LANPush", version: "1.4.2",
+    host: { url: "http://192.168.1.100:8080", repo: "C://LANPush//待分发", hostname: "主控电脑-DESKTOP" },
     agents: agents, repo: repo, tasks: [running, done], history: hist, defaultDir: "",
+    release: { version: "1.4.2", size: 9844450, uploadedAt: "2027-01-02 01:20", bundled: true, sha256: "demo" },
+    bundledAgent: { version: "1.4.2" },
+    silent: { enabled: true, version: "1.4.2", batchId: "U-DEMO", total: 5, done: 1, failed: 0, pending: 4, rows: updRows }
   };
   s.stats = computeStats(s);
   return s;
@@ -1374,21 +1547,30 @@ function tickDemo() {
     sigs.task = "";
     renderTasks();
   }
-  if (u && u.status === "running") {
-    u.rows.forEach(function (r) {
-      if (r.status === "downloading") {
-        r.pct = Math.min(100, r.pct + 6);
-        if (r.pct === 100) r.status = "restarting";
+  var sil = state.silent;
+  if (sil && sil.enabled && sil.rows && sil.rows.length) {
+    var changed = false;
+    sil.rows.forEach(function (r) {
+      if (r.status === "pending") { r.status = "downloading"; r.pct = Math.max(r.pct || 0, 4); changed = true; }
+      else if (r.status === "downloading") {
+        r.pct = Math.min(100, (r.pct || 0) + 5);
+        if (r.pct >= 100) { r.status = "restarting"; r.msg = "正在替换并重启"; }
+        changed = true;
       } else if (r.status === "restarting") {
-        r.status = "done";
+        r.status = "done"; r.pct = 100; r.msg = "";
         var a = (state.agents || []).filter(function (x) { return x.id === r.aid; })[0];
-        if (a) a.ver = u.version;
+        if (a) a.ver = r.to;
+        changed = true;
       }
     });
-    if (u.rows.every(function (r) { return ["done", "rolled_back", "failed"].indexOf(r.status) >= 0; })) u.status = "done";
-    state.stats = computeStats(state);
-    sigs.grid = ""; sigs.dev = "";
-    renderStats(); renderDeviceGrid(); renderDevices(); renderChrome();
+    if (changed) {
+      sil.done = sil.rows.filter(function (r) { return r.status === "done"; }).length;
+      sil.failed = sil.rows.filter(function (r) { return r.status === "failed" || r.status === "rolled_back"; }).length;
+      sil.pending = Math.max(0, sil.total - sil.done - sil.failed);
+      state.stats = computeStats(state);
+      sigs.grid = ""; sigs.dev = "";
+      renderStats(); renderDeviceGrid(); renderDevices(); renderChrome(); renderUpdateView();
+    }
   }
 }
 
@@ -1506,7 +1688,7 @@ function renderDevices() {
     if (ui.devFilter === "online" && !a.online) return false;
     return true;
   });
-  var sig = shown.map(function (a) { return [a.id, a.online, a.name, a.ip, a.freeText, a.ver, a.ago, ui.selDev.has(a.id)].join("~"); }).join("|");
+  var sig = shown.map(function (a) { return [a.id, a.online, a.name, a.ip, a.freeText, a.ver, a.ago, ui.selDev.has(a.id), a.mac, a.diskTotalText, a.diskDrive].join("~"); }).join("|");
   if (sig !== sigs.dev) {
     sigs.dev = sig;
     if (!shown.length) {
@@ -1514,7 +1696,11 @@ function renderDevices() {
     } else {
       box.innerHTML = shown.map(function (a) {
         var low = a.free > 0 && a.free < 10 * 1024 * 1024 * 1024;
-        var sub = [a.ip || "-", a.freeText ? ("可用 " + a.freeText) : "", a.ver ? ("v" + a.ver) : ""].filter(Boolean).join(" · ");
+        // 可用空间带上总量与盘符，避免「512 KB」看不出是哪个盘的问题
+        var space = a.freeText ? ("可用 " + a.freeText +
+          (a.diskTotalText ? " / " + a.diskTotalText : "") +
+          (a.diskDrive ? "（" + a.diskDrive + "）" : "")) : "";
+        var sub = [a.ip || "-", space, a.ver ? ("v" + a.ver) : ""].filter(Boolean).join(" · ");
         var trail = '<span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span>';
         if (low) trail += '<span class="badge warn" title="剩余空间不足 10 GB">空间低</span>';
         return '<label class="row-item' + (a.online ? "" : " off") + '">' +
@@ -1700,7 +1886,7 @@ function renderStats() {
       '<div class="bar' + (st.rate >= 80 ? " ok" : (st.rate >= 50 ? " partial" : " bad")) + '"><i style="transform:scaleX(' + (st.rate / 100).toFixed(3) + ')"></i></div></div>' +
     '<div class="stat-tile"><div class="stat-label">最近一次心跳</div>' +
       '<div class="stat-value">' + esc(agoText(st.lastAgo)) + '</div>' +
-      '<div class="stat-sub">健康阈值：60 秒内有心跳视为在线</div></div>' +
+      '<div class="stat-sub">健康阈值：15 秒内有心跳视为在线</div></div>' +
     '<div class="stat-tile"><div class="stat-label">异常提醒</div>' +
       '<div class="stat-value">' + (st.lowDisk + (st.oldestOfflineAgo > 3600 ? 1 : 0)) + ' <span class="secondary" style="font-size:1rem;font-weight:500">项</span></div>' +
       '<div class="stat-sub">' + (st.lowDisk ? ("低空间 " + st.lowDisk + " 台 · ") : "") +
@@ -1708,7 +1894,7 @@ function renderStats() {
 }
 function renderDeviceGrid() {
   var list = state.agents || [];
-  var sig = list.map(function (a) { return [a.id, a.online, a.name, a.ip, a.saveDir, a.freeText, a.ver, a.ago, a.autoStart, a.mem].join("~"); }).join("|");
+  var sig = list.map(function (a) { return [a.id, a.online, a.name, a.ip, a.saveDir, a.freeText, a.ver, a.ago, a.autoStart, a.mem, a.mac, a.diskTotalText, a.diskDrive].join("~"); }).join("|");
   if (sig === sigs.grid) return;
   sigs.grid = sig;
   if (!list.length) {
@@ -1717,9 +1903,27 @@ function renderDeviceGrid() {
   }
   $("devGrid").innerHTML = list.map(function (a) {
     var low = a.free > 0 && a.free < 10 * 1024 * 1024 * 1024;
+    var unknown = !(typeof a.free === "number" && a.free >= 0);
+    // 可用空间：显示「剩余 / 总量」并标出所在盘，避免只看到 512 KB 却不知道是哪个盘
+    var spaceText = unknown ? "无法获取"
+      : esc(a.freeText || "-") + (a.diskTotalText ? " / 共 " + esc(a.diskTotalText) : "");
+    var spaceExtra = (a.diskDrive ? " · " + esc(a.diskDrive) : "") + (low ? " · 不足" : "");
     var verHtml = '<div><span>版本 / 最后在线</span><b>' + esc(a.ver || "-") + ' · ' + esc(agoText(a.ago)) + '</b></div>';
     verHtml += '<div><span>开机自启</span><b' + (a.autoStart ? '' : ' style="color:var(--label-secondary)"') + '>' +
       (a.autoStart ? "已开启" : "未开启") + (a.mem ? " · 内存 " + esc(String(a.mem)) + " MB" : "") + '</b></div>';
+    var macHtml = '<div><span>MAC 地址</span><b class="wrap">' + esc(a.mac || "未上报") + '</b></div>';
+    // 远程电源操作：开机对离线设备也可用（WoL 魔术包）；关机仅限在线
+    // 两个按钮左右各占一半、中间留白：开机=实心闪电（通电），关机=线框电源符号
+    var ICON_POWER_ON = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">' +
+      '<path d="M9.4 1.3 4 9h3.2l-.9 5.7L12 7H8.7l.7-5.7z" fill="currentColor"/></svg>';
+    var ICON_POWER_OFF = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">' +
+      '<path d="M8 2v5.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+      '<path d="M5.2 4.2a4.9 4.9 0 1 0 5.6 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+    var powerBtns = '<div class="dev-card-actions">' +
+      '<button class="text-btn" onclick="wakeAgent(\'' + esc(a.id) + '\')" title="发送 Wake-on-LAN 魔术包唤醒这台电脑">' +
+      ICON_POWER_ON + '远程开机</button>' +
+      '<button class="text-btn danger" onclick="shutdownAgent(\'' + esc(a.id) + '\')" title="让这台电脑执行关机"' +
+      (a.online ? "" : " disabled") + '>' + ICON_POWER_OFF + '远程关机</button></div>';
     return '<div class="dev-card' + (a.online ? "" : " off") + '">' +
       '<div class="dev-card-top"><div class="dev-avatar">' + ICON_MONITOR + '</div>' +
       '<div style="min-width:0;flex:1"><div class="dev-card-name" title="' + esc(a.name) + '">' + esc(a.name || a.id) + '</div>' +
@@ -1727,11 +1931,52 @@ function renderDeviceGrid() {
       '<span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span></div>' +
       '<div class="dev-card-meta">' +
       '<div><span>接收目录</span><b title="' + esc(a.saveDir || "") + '">' + esc(a.saveDir || "-") + '</b></div>' +
-      '<div><span>可用空间</span><b' + (low ? ' style="color:var(--orange-text)"' : '') + '>' + esc(a.freeText || "-") + (low ? " · 不足" : "") + '</b></div>' +
+      '<div><span>可用空间</span><b class="wrap"' + (low ? ' style="color:var(--orange-text)"' : '') + '>' + spaceText + spaceExtra + '</b></div>' +
+      macHtml +
       verHtml +
       '</div>' +
+      powerBtns +
       '</div>';
   }).join("");
+}
+
+/* 远程开机：点击即发 Wake-on-LAN 魔术包（不再弹确认框） */
+function wakeAgent(aid) {
+  if (!ui.live) { toast("预览模式：无法发送魔术包"); return; }
+  var a = (state.agents || []).filter(function (x) { return x.id === aid; })[0];
+  var nm = a ? (a.name || a.id) : aid;
+  apiFetch("/api/wake", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ aid: aid })
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.error) { toast(j.error); return; }
+    toast("已向 " + nm + " 发送开机魔术包");
+  }).catch(function () { toast("发送失败：无法连接主控端"); });
+}
+
+/* 远程关机：破坏性操作，必须二次确认 */
+function shutdownAgent(aid) {
+  if (!ui.live) { toast("预览模式：无法下发关机指令"); return; }
+  var name = (state.agents || []).filter(function (a) { return a.id === aid; })[0];
+  var nm = name ? (name.name || name.id) : aid;
+  showAlert(
+    "关闭 " + nm + "？",
+    "该指令会立即关闭这台电脑，未保存的数据将丢失。\n\n" +
+    "指令会在该电脑下次心跳时送达并立即执行。",
+    "继续", true, function () {
+      showAlert(
+        "再次确认：关闭 " + nm,
+        "此操作无法撤销。确定要关闭这台电脑吗？",
+        "确认关机", true, function () {
+          apiFetch("/api/power", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ aid: aid, action: "shutdown" })
+          }).then(function (r) { return r.json(); }).then(function (j) {
+            if (j && j.error) { toast(j.error); return; }
+            toast("已向 " + nm + " 下发关机指令");
+          }).catch(function () { toast("下发失败：无法连接主控端"); });
+        });
+    });
 }
 
 /* F19 版本与升级 */
@@ -1744,7 +1989,204 @@ function manualRefresh() {
 
 function renderAll() {
   renderChrome(); renderFiles(); renderDevices(); renderTasks(); renderHistory();
-  renderStats(); renderDeviceGrid();
+  renderStats(); renderDeviceGrid(); renderUpdateView();
+}
+
+/* ---------- 运行日志 ---------- */
+var LOG_LEVEL_TEXT = { info: "信息", warn: "警告", error: "错误" };
+
+function renderLogs(items) {
+  var box = $("logList");
+  if (!box) return;
+  if (!items || !items.length) {
+    box.innerHTML = emptyHtml("暂无运行日志", "主控端启动、分发与升级等关键事件会记录在这里。");
+    return;
+  }
+  box.innerHTML = items.map(function (it) {
+    var lv = it.level || "info";
+    return '<div class="log-row ' + esc(lv) + '">' +
+      '<time>' + esc(it.timeText || "--:--:--") + '</time>' +
+      '<span><i class="log-tag">' + esc(LOG_LEVEL_TEXT[lv] || lv) + '</i>' + esc(it.msg || "") + '</span>' +
+      '</div>';
+  }).join("");
+  // 新日志在底部，滚到底部看最新
+  box.scrollTop = box.scrollHeight;
+}
+
+function loadLogs() {
+  if (!ui.live) { toast("预览模式：没有实时日志"); return; }
+  apiFetch("/api/logs", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ limit: 300 })
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    renderLogs(j && j.logs ? j.logs : []);
+  }).catch(function () { toast("读取日志失败：无法连接主控端"); });
+}
+
+function clearLogs() {
+  if (!ui.live) { toast("预览模式：没有实时日志"); return; }
+  showAlert("清空运行日志？", "只会删除主控端的运行日志记录，不影响分发历史与设备数据。", "清空日志", true, function () {
+    apiFetch("/api/logs/clear", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      renderLogs([]);
+      toast("已清空运行日志（" + ((j && j.removed) || 0) + " 条）");
+    }).catch(function () { toast("清空失败：无法连接主控端"); });
+  });
+}
+
+/* ---------- 版本更新（主控内置被控端升级包 + 静默更新进度） ---------- */
+function updStatusLabel(st, pct) {
+  if (st === "done") return "已完成";
+  if (st === "failed") return "升级失败";
+  if (st === "rolled_back") return "已回滚";
+  if (st === "unsupported") return "需人工安装";
+  if (st === "cancelled") return "已取消";
+  if (st === "restarting") return "替换重启中…";
+  if (st === "downloading") return "下载中 " + (pct || 0) + "%";
+  return "等待设备上线";
+}
+function updRowRank(st) {
+  var w = { downloading: 0, restarting: 1, pending: 2, failed: 3, rolled_back: 3, unsupported: 3, cancelled: 4, done: 5 };
+  return w[st] == null ? 3 : w[st];
+}
+
+function renderUpdateView() {
+  var infoBox = $("updInfo"), rowsBox = $("updRows"), badge = $("updBadge");
+  if (!infoBox || !rowsBox) return;
+  var rel = state.release || {};
+  var sil = state.silent || {};
+  var bnd = state.bundledAgent || {};
+  var rows = (sil.rows || []).slice();
+  var total = sil.total || 0, done = sil.done || 0, failed = sil.failed || 0;
+  var pending = Math.max(0, total - done - failed);
+  var pct = total ? Math.round(done * 100 / total) : 0;
+  var active = !!(sil.enabled && pending > 0);
+
+  // 顶部状态徽标
+  if (badge) {
+    if (active) { badge.className = "badge running"; badge.textContent = "正在更新 " + done + "/" + total; }
+    else if (sil.enabled) { badge.className = "badge on"; badge.textContent = "静默更新已开启"; }
+    else { badge.className = "badge off"; badge.textContent = "静默更新未开启"; }
+  }
+  // 侧栏角标：切到其他页面也能看到升级正在进行
+  var navB = $("navUpdBadge");
+  if (navB) {
+    if (active) {
+      navB.hidden = false; navB.className = "nav-count upd";
+      navB.textContent = done + "/" + total;
+      navB.title = "正在升级到 v" + (sil.version || rel.version || "");
+    } else if (sil.enabled && total && pending === 0 && !failed) {
+      navB.hidden = false; navB.className = "nav-count";
+      navB.textContent = "最新";
+      navB.title = "全部设备已升级到 v" + (sil.version || rel.version || "");
+    } else { navB.hidden = true; }
+  }
+
+  // 版本信息
+  var html = '';
+  html += '<div class="ver-row"><span>当前主控端版本</span><b>v' + esc(state.version || "-") + '</b></div>';
+  html += '<div class="ver-row"><span>主控内置被控端</span><b>' +
+    (bnd.version ? "v" + esc(bnd.version) + '<em class="ver-tag">随主控自动发布</em>' : "未内置") + '</b></div>';
+  html += '<div class="ver-row"><span>已发布被控端版本</span><b>' +
+    (rel.version ? "v" + esc(rel.version) + (rel.bundled ? '<em class="ver-tag">自动</em>' : "") : "未发布") + '</b></div>';
+  if (rel.version) {
+    html += '<div class="ver-row"><span>升级包大小</span><b>' + esc(rel.sizeText || fmt(rel.size || 0)) + '</b></div>';
+    html += '<div class="ver-row"><span>发布时间</span><b>' + esc(rel.uploadedAt || "-") + '</b></div>';
+  }
+  html += '<div class="ver-row"><span>静默更新</span><b>' +
+    (sil.enabled ? "已开启（目标 v" + esc(sil.version || rel.version || "-") + "）" : "未开启") + '</b></div>';
+  html += '<div class="ver-note"><b>说明：</b>主控端已自带同版本被控端升级包，启动后自动发布并开启静默更新。' +
+    '在线设备下一次心跳（约 2 秒）即开始下载、替换、重启；离线设备开机上线后自动补升；正在传文件的设备会等传输结束再升级。如需临时停发，可点右上角「关闭静默更新」。</div>';
+  infoBox.innerHTML = html;
+
+  // 升级进度
+  var head = $("updProgressText");
+  if (!total) {
+    if (head) head.textContent = "";
+    rowsBox.innerHTML = '<div class="upd-empty">' + (sil.enabled
+      ? "静默更新已开启，等待设备上报版本…"
+      : "当前没有进行中的升级。点击下方「开启静默更新」，把 v" + esc(rel.version || bnd.version || "-") + " 推给所有设备。") + '</div>';
+  } else {
+    if (head) head.textContent = done + " / " + total + (failed ? "，失败 " + failed : "") + (pending ? "，待升 " + pending : "");
+    rows.sort(function (x, y) {
+      var d = updRowRank(x.status) - updRowRank(y.status);
+      if (d) return d;
+      return String(x.name || x.aid).localeCompare(String(y.name || y.aid), "zh-Hans-CN");
+    });
+    var list = '<div class="upd-banner ' + (pending ? "running" : "done") + '">' +
+      '<span class="upd-pct">' + pct + '%</span>' +
+      '<div class="upd-bar' + (pending ? "" : " done") + '"><i style="width:' + pct + '%"></i></div>' +
+      '<span class="upd-count">' + done + " / " + total + '</span></div>';
+    list += '<div class="upd-list">' + rows.map(function (r) {
+      var st = r.status || "pending";
+      var cls = st === "done" ? "done" : (st === "downloading" || st === "restarting" ? "running" : (st === "pending" ? "pending" : "failed"));
+      var pc = Math.max(0, Math.min(100, Number(r.pct) || 0));
+      var bar = (st === "downloading" || st === "restarting" || st === "done")
+        ? '<div class="upd-bar"><i style="width:' + (st === "done" ? 100 : pc) + '%"></i></div>' : "";
+      var msg = r.msg ? '<div class="upd-msg">' + esc(r.msg) + '</div>' : "";
+      return '<div class="upd-item ' + cls + '">' +
+        '<span class="upd-name">' + esc(r.name || r.aid) +
+        '<span class="upd-ver">v' + esc(r.from || "-") + ' → v' + esc(r.to || "-") + '</span></span>' +
+        '<span class="upd-st">' + esc(updStatusLabel(st, pc)) + '</span>' + bar + msg + '</div>';
+    }).join("") + '</div>';
+    rowsBox.innerHTML = list;
+  }
+
+  // 操作按钮
+  var btn = $("updToggle");
+  if (btn) {
+    if (!rel.version && !bnd.version) {
+      btn.textContent = "暂无升级包";
+      btn.disabled = true;
+      btn.className = "upd-btn";
+    } else if (sil.enabled) {
+      btn.textContent = "关闭静默更新";
+      btn.className = "upd-btn destructive";
+      btn.disabled = false;
+    } else {
+      btn.textContent = "开启静默更新";
+      btn.className = "upd-btn";
+      btn.disabled = false;
+    }
+  }
+}
+
+function toggleSilent() {
+  var rel = state.release || {};
+  var sil = state.silent || {};
+  var bnd = state.bundledAgent || {};
+  if (!rel.version && !bnd.version) { toast("还没有可用的被控端升级包"); return; }
+  if (!ui.live) { toast("预览模式：无法控制静默更新"); return; }
+  var target = sil.version || rel.version || bnd.version;
+  if (sil.enabled) {
+    showAlert("关闭静默更新？", "关闭后不再向设备下发升级指令，正在升级的设备会继续完成；离线设备上线后也不会自动升级。", "关闭静默更新", true, function () {
+      apiFetch("/api/silent", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "off" })
+      }).then(function (r) { return r.json(); }).then(function () {
+        toast("已关闭静默更新");
+        poll();
+      }).catch(function () { toast("操作失败：无法连接主控端", "bad"); });
+    });
+    return;
+  }
+  showAlert(
+    "开启静默更新？",
+    "所有被控端将自动下载并替换为 v" + target + "，随后自动重启生效。\n\n" +
+    "· 在线电脑：下一次心跳即开始升级\n" +
+    "· 离线电脑：开机上线后自动升级\n" +
+    "· 全部过程无需在电脑上做任何操作",
+    "开启静默更新", false, function () {
+      apiFetch("/api/silent", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "on", version: target })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.error) { toast(j.error, "bad"); return; }
+        toast("已开启静默更新，正在下发升级指令", "ok");
+        poll();
+      }).catch(function () { toast("操作失败：无法连接主控端", "bad"); });
+    });
 }
 
 /* ---------- 交互 ---------- */
@@ -1977,6 +2419,10 @@ try {
 applyTheme(); applyFontScale(); setPolicy("auto");
 $("notifyLabel").textContent = "完成通知：" + (ui.notify ? "开启" : "关闭");
 if (location.protocol === "file:" || location.hostname === "localhost" && location.port === "") startDemo();
+(function () {
+  var hv = String(location.hash || "").replace(/^#/, "");
+  if (hv && hv !== "compose" && VIEWS.indexOf(hv) >= 0) showView(hv);
+})();
 poll();
 setInterval(poll, 1500);
 setInterval(tickDemo, 900);

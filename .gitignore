@@ -10,8 +10,14 @@ build/
 dist/
 *.spec
 
-# 构建产物
+# 构建产物（统一放在 release/，旧版备份在 backup/）
 fnos/*.fpk
+release/
+backup/
+
+# 构建时临时放进 fnos 包内的被控端 exe（打包后自动清理）
+fnos/lanpush/agent/
+fnos/lanpush/app/agent/
 
 # 自签证书（私钥禁止入库）
 fnos/cert/

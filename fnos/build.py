@@ -6,7 +6,8 @@
     python fnos/build.py --package      # 同步 + 打包（需要 fnpack 在 PATH 或用 --fnpack 指定）
     python fnos/build.py --package --fnpack /path/to/fnpack.exe
 
-产物名固定为 lanpush-<版本>.fpk（版本取自 manifest），例如 lanpush-1.1.0.fpk。
+产物名固定为 lanpush-<版本>.fpk（版本取自 manifest），输出到 ../release/，
+与 Windows 端两个 exe 放在一起；旧版本产物由 release_util 自动挪进 ../backup/。
 """
 import argparse
 import os
@@ -18,6 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "fnos" / "lanpush"
 APP = PKG / "app"
+RELEASE = ROOT / "release"
+
+sys.path.insert(0, str(ROOT))
+import release_util  # noqa: E402
 
 
 def pkg_version() -> str:
@@ -36,6 +41,25 @@ def sync_source():
             shutil.copy2(ROOT / name, base / name)
         for name in ("index.html", "logo.png"):
             shutil.copy2(ROOT / "web" / name, base / "web" / name)
+
+
+def stage_agent(ver: str):
+    """把 release/LANPush-Agent-<ver>.exe 放进包内 agent/：主控端启动后自动发布并静默升级。"""
+    src = ROOT / "release" / ("LANPush-Agent-%s.exe" % ver)
+    if not src.is_file():
+        raise SystemExit("缺少 %s：请先运行 python build_win.py 打出被控端" % src)
+    for base in (PKG, APP):
+        d = base / "agent"
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, d / src.name)
+    print("已内置被控端升级包：%s（%.1f MB）" % (src.name, src.stat().st_size / 1048576))
+
+
+def cleanup_agent():
+    """打包完成后清掉源码目录里暂存的 agent exe，避免把大二进制留在 fnos 源码树里。"""
+    for base in (PKG, APP):
+        shutil.rmtree(base / "agent", ignore_errors=True)
 
 
 def make_icons():
@@ -78,22 +102,32 @@ def package(fnpack: str = "") -> Path:
     if not exe:
         print("未找到 fnpack，跳过打包（安装 fnpack 后重试，或用 --fnpack 指定路径）", file=sys.stderr)
         return Path()
-    for old in (ROOT / "fnos" / "lanpush.fpk", ROOT / "lanpush.fpk", PKG.parent / out_name):
+    for old in (ROOT / "fnos" / "lanpush.fpk", ROOT / "lanpush.fpk"):
         if old.is_file():
             old.unlink()
-    cmd = [exe, "build", "--directory", str(PKG), "--nosign"]
-    print("执行：%s" % " ".join(cmd))
-    r = subprocess.run(cmd, cwd=str(ROOT / "fnos"), capture_output=True, text=True)
-    tail = (r.stdout or "") + (r.stderr or "")
-    for line in tail.strip().splitlines()[-4:]:
-        print("  " + line)
-    produced = ROOT / "fnos" / "lanpush.fpk"
-    if r.returncode != 0 or not produced.is_file():
-        print("打包失败（返回码 %s）" % r.returncode, file=sys.stderr)
-        return Path()
-    final = PKG.parent / out_name
+    # 旧版本 fpk 移进 backup/，release/ 只保留当前版本
+    for src, dst in release_util.archive_stale(ver):
+        print("旧产物已备份：%s → %s" % (src.name, dst))
+    stage_agent(ver)
+    try:
+        cmd = [exe, "build", "--directory", str(PKG), "--nosign"]
+        print("执行：%s" % " ".join(cmd))
+        r = subprocess.run(cmd, cwd=str(ROOT / "fnos"), capture_output=True, text=True)
+        tail = (r.stdout or "") + (r.stderr or "")
+        for line in tail.strip().splitlines()[-4:]:
+            print("  " + line)
+        produced = ROOT / "fnos" / "lanpush.fpk"
+        if r.returncode != 0 or not produced.is_file():
+            print("打包失败（返回码 %s）" % r.returncode, file=sys.stderr)
+            return Path()
+    finally:
+        cleanup_agent()
+    RELEASE.mkdir(parents=True, exist_ok=True)
+    final = RELEASE / out_name
     shutil.move(str(produced), str(final))
+    release_util.copy_helpers()
     print("产物：%s（%.0f KB）" % (final, final.stat().st_size / 1024))
+    release_util.summarize()
     return final
 
 
