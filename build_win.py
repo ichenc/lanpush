@@ -127,12 +127,9 @@ def main():
     for spec in ROOT.glob("*.spec"):
         spec.unlink()
 
-    helpers = release_util.copy_helpers()
     print("\n全部完成：")
     for o in outputs:
         print("  %s" % o)
-    for h in helpers:
-        print("  %s（帮手脚本）" % h)
 
 
 if __name__ == "__main__":

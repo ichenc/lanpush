@@ -618,7 +618,7 @@ def single_instance() -> bool:
 
 
 def ensure_firewall():
-    """尽力为专用网络放行发现端口（非管理员时静默跳过，可用 bin/允许通过防火墙.bat）"""
+    """尽力为专用网络放行发现端口（非管理员时静默跳过；需要时右键以管理员身份运行本程序一次）"""
     if sys.platform != "win32":
         return
     try:
@@ -841,7 +841,7 @@ def discover(timeout: float = 8.0, hint_port: int = 0):
         log("通过 HTTP 扫描找到主控端：%s（%s）" % (r["server"], r["name"]))
         return r["server"]
     log("没有找到主控端（UDP 广播 + 主动询问 + 子网扫描均已尝试）")
-    log("排查建议：确认主控端已启动且两端在同一网段；以管理员运行「允许通过防火墙.bat」，或在托盘「设置主控地址」直接填写主控地址。")
+    log("排查建议：确认主控端已启动且两端在同一网段；右键以管理员身份运行本程序一次以放行防火墙，或在托盘「设置主控地址」直接填写主控地址。")
     return None
 
 

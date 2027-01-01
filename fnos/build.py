@@ -125,7 +125,6 @@ def package(fnpack: str = "") -> Path:
     RELEASE.mkdir(parents=True, exist_ok=True)
     final = RELEASE / out_name
     shutil.move(str(produced), str(final))
-    release_util.copy_helpers()
     print("产物：%s（%.0f KB）" % (final, final.stat().st_size / 1024))
     release_util.summarize()
     return final

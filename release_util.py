@@ -4,7 +4,8 @@
 约定（用户 2027-01-02 要求）：
 - 当前版本的 3 个产物（主控 exe、被控 exe、fnOS fpk）统一放在 release/ 一起；
 - 旧版本不留在 release/ 里，统一挪进 backup/ 备份，方便回退；
-- bin/ 只当 bat 帮手脚本的源目录，release/ 里放一份副本（bat 按同目录找 exe）。
+- v1.4.2 起重启自启、设接收目录、看日志、防火墙放行都已做进程序（托盘/管理员运行），
+  不再附带 bat 帮手脚本。
 """
 import re
 import shutil
@@ -13,10 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 RELEASE = ROOT / "release"
 BACKUP = ROOT / "backup"
-SOURCE_DIRS = (RELEASE, ROOT / "bin", ROOT / "fnos")
+SOURCE_DIRS = (RELEASE, ROOT / "fnos")
 PATTERNS = ("LANPush-Host-*.exe", "LANPush-Agent-*.exe", "lanpush-*.fpk")
-HELPER_DIR = ROOT / "bin"
-HELPER_EXTS = (".bat",)
 
 
 def version_of(name: str) -> str:
@@ -65,25 +64,6 @@ def archive_stale(keep_version: str) -> list:
                 except Exception as e:
                     print("备份旧产物失败：%s（%s）" % (f, e))
     return moved
-
-
-def copy_helpers() -> list:
-    """把 bin/ 下的 bat 帮手脚本复制一份到 release/（与被控端 exe 同目录才能用）。"""
-    RELEASE.mkdir(parents=True, exist_ok=True)
-    out = []
-    if not HELPER_DIR.is_dir():
-        return out
-    for ext in HELPER_EXTS:
-        for f in sorted(HELPER_DIR.glob("*" + ext)):
-            if not f.is_file():
-                continue
-            dst = RELEASE / f.name
-            try:
-                shutil.copy2(f, dst)
-                out.append(dst)
-            except Exception as e:
-                print("复制帮手脚本失败：%s（%s）" % (f, e))
-    return out
 
 
 def summarize() -> None:
