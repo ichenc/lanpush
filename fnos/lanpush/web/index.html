@@ -637,14 +637,53 @@ a.side-link { text-decoration: none; }
 .dev-card-meta div { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .dev-card-meta b { color: var(--label); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dev-card-meta b.wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
-.dev-card-actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
-.dev-card-actions .text-btn {
+/* ---------- 网络唤醒（参考 UpSnap 的列表交互，卡片网格布局） ---------- */
+.wol-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; }
+.wol-card {
+  padding: 12px 14px; border-radius: 14px;
+  background: var(--bg-secondary); box-shadow: 0 0 0 1px var(--separator);
+  transition: box-shadow 140ms ease;
+}
+.wol-card:hover { box-shadow: 0 0 0 1.5px var(--label-tertiary); }
+.wol-card.sel { box-shadow: 0 0 0 1.5px var(--blue); }
+.wol-card-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wol-card-top .dev-check { flex: 0 0 auto; }
+.wol-icon {
+  width: 34px; height: 34px; border-radius: 10px; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--blue-tint); color: var(--blue);
+}
+.wol-main { min-width: 0; flex: 1 1 auto; }
+.wol-name { font-size: 0.9375rem; font-weight: 650; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wol-sub { font-size: 0.75rem; color: var(--label-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.wol-card-actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+.wol-card-actions .text-btn {
   flex: 1 1 0; min-height: 34px; padding: 0 8px; font-size: 0.75rem;
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
 }
-.dev-card-actions .text-btn svg { flex: 0 0 auto; }
+.wol-card-actions .text-btn svg { flex: 0 0 auto; }
+.wol-wake-btn {
+  min-height: 32px; padding: 0 13px; border-radius: 9px; border: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 0.75rem; font-weight: 650; color: var(--blue);
+  background: var(--blue-tint); transition: filter 120ms ease, opacity 120ms ease;
+}
+.wol-wake-btn:hover:not(:disabled) { filter: brightness(0.94); }
+.wol-wake-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wol-wake-btn.checking { color: var(--orange-text); background: var(--orange-tint); }
+.wol-wake-btn.up { color: var(--green-text); background: var(--green-tint); }
+.wol-del {
+  width: 28px; height: 28px; border-radius: 8px; border: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--label-tertiary); background: transparent; transition: background 120ms ease, color 120ms ease;
+}
+.wol-del:hover { color: var(--red-text); background: var(--red-tint); }
+.wol-form { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+.wol-form .input { width: 100%; }
+.wol-form-hint { margin: 2px 0 0; font-size: 0.75rem; line-height: 1.55; color: var(--label-secondary); }
+.wol-form-error { margin: 8px 0 0; font-size: 0.8125rem; color: var(--red-text); }
 
-/* 设备多选 + 批量远程开关机 */
+/* 设备多选 + 批量操作工具条（网络唤醒页使用） */
 .dev-bulk {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin-bottom: 12px; padding: 8px 12px; border-radius: 12px;
@@ -814,6 +853,13 @@ a.side-link { text-decoration: none; }
 .upd-item .upd-bar { grid-column: 1 / -1; height: 5px; }
 .upd-item .upd-msg { grid-column: 1 / -1; font-size: 0.75rem; color: var(--label-secondary); overflow-wrap: anywhere; }
 .upd-empty { padding: 30px 16px; text-align: center; color: var(--label-secondary); font-size: 0.8125rem; line-height: 1.55; }
+/* 批次完成后收成一行摘要，不再常驻 100% 进度条 */
+.upd-done-note {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 14px 16px; font-size: 0.8125rem; color: var(--label-secondary);
+}
+.upd-done-note svg { flex: 0 0 auto; color: var(--green-text); }
+.upd-done-note b { color: var(--label); font-weight: 650; }
 .upd-btn {
   min-height: 38px; padding: 0 16px; border-radius: 9px; font-size: 0.875rem; font-weight: 600;
   background: var(--blue-fill); color: #fff; white-space: nowrap; flex: 0 0 auto;
@@ -1008,6 +1054,10 @@ a.side-link { text-decoration: none; }
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         设备列表
         <span class="nav-count" id="navDevCount">0</span>
+      </button>
+      <button class="nav-btn" data-view="wake" aria-selected="false">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M10.6 1.6 4.4 10h4l-1.1 6.4L13.6 8h-4l1-6.4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        网络唤醒
       </button>
       <button class="nav-btn" data-view="logs" aria-selected="false">
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M5 3.5h5.5L14 7v7.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 9h5M6.5 12h3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
@@ -1215,21 +1265,66 @@ a.side-link { text-decoration: none; }
           </div>
         </div>
         <div class="stats-strip" id="devStats"></div>
-        <div class="dev-bulk" id="devBulk" role="group" aria-label="批量操作">
-          <label for="devSelAll"><input type="checkbox" class="dev-check" id="devSelAll" onchange="toggleSelectAll(this.checked)">全选</label>
-          <span class="dev-bulk-count" id="devSelCount">未选择设备</span>
-          <span class="spacer"></span>
-          <button class="secondary-btn" id="bulkWakeBtn" onclick="wakeSelected()" disabled></button>
-          <button class="secondary-btn danger" id="bulkPowerBtn" onclick="shutdownSelected()" disabled></button>
-        </div>
         <div class="dev-grid" id="devGrid"></div>
       </section>
+
+      <!-- ========== 视图 4：网络唤醒（参考 UpSnap 的交互） ========== -->
+      <section class="view" id="view-wake" aria-label="网络唤醒">
+        <div class="view-head">
+          <div>
+            <h1 class="t-title2">网络唤醒</h1>
+            <p class="sub">Wake-on-LAN 远程开机：发送魔术包唤醒局域网内的电脑，也可手工添加未装被控端的设备。</p>
+          </div>
+          <div class="view-actions">
+            <button class="secondary-btn" onclick="openWolForm()">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              添加设备
+            </button>
+            <button class="secondary-btn" onclick="poll()">刷新</button>
+          </div>
+        </div>
+        <div class="dev-bulk" role="group" aria-label="批量唤醒与关机">
+          <label for="wolSelAll"><input type="checkbox" class="dev-check" id="wolSelAll" onchange="wolSelectAll(this.checked)">全选</label>
+          <span class="dev-bulk-count" id="wolSelCount">未选择设备</span>
+          <span class="spacer"></span>
+          <button class="secondary-btn" id="wolWakeBtn" onclick="wolWakeSelected()" disabled></button>
+          <button class="secondary-btn danger" id="wolPowerBtn" onclick="wolShutdownSelected()" disabled></button>
+        </div>
+        <div class="wol-list" id="wolList"></div>
+      </section>
+
+      <!-- 添加唤醒设备弹层 -->
+      <div class="overlay" id="wolOverlay" role="dialog" aria-modal="true" aria-labelledby="wolFormTitle">
+        <div class="alert">
+          <h2 id="wolFormTitle">添加唤醒设备</h2>
+          <div class="wol-form">
+            <div class="field">
+              <div class="field-head"><label class="field-label" for="wolName">设备名称</label><span class="t-cap secondary">必填</span></div>
+              <input class="input" type="text" id="wolName" placeholder="如：会议室-台式机" maxlength="64" autocomplete="off">
+            </div>
+            <div class="field">
+              <div class="field-head"><label class="field-label" for="wolMac">MAC 地址</label><span class="t-cap secondary">必填</span></div>
+              <input class="input" type="text" id="wolMac" placeholder="如 14-DD-A9-E0-32-66" maxlength="20" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field">
+              <div class="field-head"><label class="field-label" for="wolIp">IP 地址</label><span class="t-cap secondary">选填，用于唤醒后检测</span></div>
+              <input class="input" type="text" id="wolIp" placeholder="如 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false">
+            </div>
+            <p class="wol-form-hint">目标电脑需在主板 / 网卡设置里开启 Wake-on-LAN（Power On by PCI-E / 网卡唤醒），否则魔术包发过去也不会开机。</p>
+          </div>
+          <p class="wol-form-error" id="wolFormError" hidden></p>
+          <div class="alert-actions">
+            <button class="alert-btn" id="wolCancel">取消</button>
+            <button class="alert-btn primary" id="wolSave">保存</button>
+          </div>
+        </div>
+      </div>
 
       <section class="view" id="view-logs" aria-label="运行日志">
         <div class="view-head">
           <div>
             <h1 class="t-title2">运行日志</h1>
-            <p class="sub">主控端运行期间的实时记录：设备上线、分发、远程电源指令与版本升级。</p>
+            <p class="sub">主控端运行期间的实时记录：设备上线、分发、远程电源指令与版本升级，最新事件在最上面。</p>
           </div>
           <div class="view-actions">
             <button class="secondary-btn" onclick="loadLogs()">刷新</button>
@@ -1285,6 +1380,10 @@ a.side-link { text-decoration: none; }
     <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="9.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 15.5h5M9 12.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
     设备
   </button>
+  <button class="tab-btn" data-view="wake" aria-selected="false">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M10.6 1.6 4.4 10h4l-1.1 6.4L13.6 8h-4l1-6.4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    唤醒
+  </button>
 </nav>
 
 <!-- 确认弹层 -->
@@ -1322,7 +1421,7 @@ var ui = {
   collapsed: new Set(), histQuery: "", fileQuery: "", devQuery: "", devFilter: "all",
   live: false, busy: false, theme: "auto", fontScale: 1, notify: true,
 };
-var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "" };
+var sigs = { dev: "", file: "", task: "", hist: "", grid: "", stats: "", wol: "" };
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -1400,7 +1499,7 @@ function toggleNotify() {
 }
 
 /* ---------- 导航 ---------- */
-var VIEWS = ["compose", "history", "devices", "logs", "update"];
+var VIEWS = ["compose", "history", "devices", "wake", "logs", "update"];
 function showView(v) {
   ui.view = v;
   VIEWS.forEach(function (name) { $("view-" + name).classList.toggle("active", name === v); });
@@ -1511,11 +1610,15 @@ function demoState() {
       diskTotal: (i === 6 ? 6 : 180 + (i * 37) % 400) * 1024 * 1024 * 1024,
       diskTotalText: (i === 6 ? 6 : 180 + (i * 37) % 400) + " GB",
       diskDrive: "D:", diskOk: true,
-      mac: "40-16-7E-AB-" + String(1000 + i).slice(-4),
+      mac: "40-16-7E-AB-" + ("0" + i.toString(16)).slice(-2).toUpperCase() + "-" + ("0" + ((i * 37 + 20) % 256).toString(16)).slice(-2).toUpperCase(),
       ips: ["192.168.1." + (21 + i)],
-      ver: old ? "1.4.2" : "1.4.3", ago: on ? 1 + (i % 4) : 240 + i * 7
+      ver: old ? "1.4.3" : "1.4.4", ago: on ? 1 + (i % 4) : 240 + i * 7
     };
   });
+  var wolDemo = [
+    { id: "W01000001", name: "会议室-台式机", mac: "14-DD-A9-E0-32-66", ip: "192.168.1.50", addedAt: 0 },
+    { id: "W01000002", name: "仓库-备用电脑", mac: "D0-17-C2-8B-1F-93", ip: "192.168.1.51", addedAt: 0 }
+  ];
   var repo = [
     { name: "2026年产品手册", size: 428 * 1024 * 1024, isDir: true, count: 46 },
     { name: "培训视频合集", size: 3.6 * 1024 * 1024 * 1024, isDir: true, count: 12 },
@@ -1550,19 +1653,20 @@ function demoState() {
     });
   }
   var updRows = [
-    { aid: "AG-1003", name: "车间-台式A", from: "1.4.2", to: "1.4.3", status: "done", pct: 100, msg: "已是最新版本（自动结案）" },
-    { aid: "AG-1004", name: "车间-台式B", from: "1.4.2", to: "1.4.3", status: "downloading", pct: 62, msg: "正在下载新版本 9.4 MB" },
-    { aid: "AG-1005", name: "财务-01", from: "1.4.2", to: "1.4.3", status: "pending", pct: 0, msg: "" },
-    { aid: "AG-1011", name: "研发-笔记本01", from: "1.4.2", to: "1.4.3", status: "restarting", pct: 100, msg: "正在替换并重启" },
-    { aid: "AG-1018", name: "备用机-01", from: "1.4.2", to: "1.4.3", status: "pending", pct: 0, msg: "" }
+    { aid: "AG-1003", name: "车间-台式A", from: "1.4.3", to: "1.4.4", status: "done", pct: 100, msg: "已是最新版本（自动结案）" },
+    { aid: "AG-1004", name: "车间-台式B", from: "1.4.3", to: "1.4.4", status: "downloading", pct: 62, msg: "正在下载新版本 9.4 MB" },
+    { aid: "AG-1005", name: "财务-01", from: "1.4.3", to: "1.4.4", status: "pending", pct: 0, msg: "" },
+    { aid: "AG-1011", name: "研发-笔记本01", from: "1.4.3", to: "1.4.4", status: "restarting", pct: 100, msg: "正在替换并重启" },
+    { aid: "AG-1018", name: "备用机-01", from: "1.4.3", to: "1.4.4", status: "pending", pct: 0, msg: "" }
   ];
   var s = {
-    app: "LANPush", version: "1.4.3",
+    app: "LANPush", version: "1.4.4",
     host: { url: "http://192.168.1.100:8080", repo: "C:\\LANPush\\待分发", hostname: "主控电脑-DESKTOP" },
     agents: agents, repo: repo, tasks: [running, done], history: hist, defaultDir: "",
-    release: { version: "1.4.3", size: 9844450, uploadedAt: "2027-01-02 01:20", bundled: true, sha256: "demo" },
-    bundledAgent: { version: "1.4.3" },
-    silent: { enabled: true, version: "1.4.3", batchId: "U-DEMO", total: 5, done: 1, failed: 0, pending: 4, rows: updRows }
+    release: { version: "1.4.4", size: 9844450, uploadedAt: "2027-01-02 01:20", bundled: true, sha256: "demo" },
+    bundledAgent: { version: "1.4.4" },
+    wol: wolDemo,
+    silent: { enabled: true, version: "1.4.4", batchId: "U-DEMO", total: 5, done: 1, failed: 0, pending: 4, finished: 0, rows: updRows }
   };
   s.stats = computeStats(s);
   return s;
@@ -1607,6 +1711,7 @@ function tickDemo() {
       sil.done = sil.rows.filter(function (r) { return r.status === "done"; }).length;
       sil.failed = sil.rows.filter(function (r) { return r.status === "failed" || r.status === "rolled_back"; }).length;
       sil.pending = Math.max(0, sil.total - sil.done - sil.failed);
+      if (!sil.pending && !sil.finished) sil.finished = Date.now() / 1000;
       state.stats = computeStats(state);
       sigs.grid = ""; sigs.dev = "";
       renderStats(); renderDeviceGrid(); renderDevices(); renderChrome(); renderUpdateView();
@@ -1701,6 +1806,7 @@ function renderFiles() {
   var sig = shown.map(function (f) { return f.name + "|" + f.size + "|" + f.count + "|" + ui.selFile.has(f.name); }).join("~");
   if (sig !== sigs.file) {
     sigs.file = sig;
+    var keepScroll = box.scrollTop;
     if (!shown.length) {
       box.innerHTML = emptyHtml(q ? "没有匹配的文件" : "仓库还是空的", q ? "试试其他关键词。" : "把文件拖到上方，或点「打开文件夹」把整个文件夹复制进待分发目录。");
     } else {
@@ -1720,6 +1826,7 @@ function renderFiles() {
         });
       });
     }
+    box.scrollTop = keepScroll;
   }
   $("fileSelCount").textContent = "已选 " + ui.selFile.size + " 项";
 }
@@ -1737,6 +1844,9 @@ function renderDevices() {
   var sig = shown.map(function (a) { return [a.id, a.online, a.name, a.ip, a.freeText, a.ver, a.ago, ui.selDev.has(a.id), a.mac, a.diskTotalText, a.diskDrive].join("~"); }).join("|");
   if (sig !== sigs.dev) {
     sigs.dev = sig;
+    // 心跳会让「刚刚 / N 秒前」不停变化，列表频繁重建；
+    // 保留滚动位置，避免正在往下翻时被自动弹回顶部
+    var keepScroll = box.scrollTop;
     if (!shown.length) {
       box.innerHTML = emptyHtml("没有符合条件的设备", "调整搜索或筛选条件，或运行被控端等待自动发现。");
     } else {
@@ -1763,6 +1873,7 @@ function renderDevices() {
         });
       });
     }
+    box.scrollTop = keepScroll;
   }
   updateSelectionSummary();
 }
@@ -1958,19 +2069,8 @@ function renderDeviceGrid() {
     verHtml += '<div><span>开机自启</span><b' + (a.autoStart ? '' : ' style="color:var(--label-secondary)"') + '>' +
       (a.autoStart ? "已开启" : "未开启") + (a.mem ? " · 内存 " + esc(String(a.mem)) + " MB" : "") + '</b></div>';
     var macHtml = '<div><span>MAC 地址</span><b class="wrap">' + esc(a.mac || "未上报") + '</b></div>';
-    // 远程电源操作：开机对离线设备也可用（WoL 魔术包）；关机仅限在线
-    // 两个按钮左右各占一半、中间留白：开机=实心闪电（通电），关机=线框电源符号
-    var powerBtns = '<div class="dev-card-actions">' +
-      '<button class="text-btn" onclick="wakeAgent(\'' + esc(a.id) + '\')" title="发送 Wake-on-LAN 魔术包唤醒这台电脑">' +
-      ICON_POWER_ON + '远程开机</button>' +
-      '<button class="text-btn danger" onclick="shutdownAgent(\'' + esc(a.id) + '\')" title="让这台电脑执行关机"' +
-      (a.online ? "" : " disabled") + '>' + ICON_POWER_OFF + '远程关机</button></div>';
-    return '<div class="dev-card' + (a.online ? "" : " off") + (devSel.has(a.id) ? " sel" : "") +
-      '" data-aid="' + esc(a.id) + '">' +
+    return '<div class="dev-card' + (a.online ? "" : " off") + '">' +
       '<div class="dev-card-top">' +
-      '<input type="checkbox" class="dev-check" aria-label="选择 ' + esc(a.name || a.id) + '"' +
-      (devSel.has(a.id) ? " checked" : "") +
-      ' onchange="toggleSelect(\'' + esc(a.id) + '\', this.checked)">' +
       '<div class="dev-avatar">' + ICON_MONITOR + '</div>' +
       '<div style="min-width:0;flex:1"><div class="dev-card-name" title="' + esc(a.name) + '">' + esc(a.name || a.id) + '</div>' +
       '<div class="dev-card-ip">' + esc(a.ip || "-") + '</div></div>' +
@@ -1981,96 +2081,208 @@ function renderDeviceGrid() {
       macHtml +
       verHtml +
       '</div>' +
-      powerBtns +
       '</div>';
   }).join("");
 }
 
-/* ---------- 设备多选与批量远程开关机 ---------- */
-var devSel = new Set();
-function selectedAgents() {
-  return (state.agents || []).filter(function (a) { return devSel.has(a.id); });
+/* ---------- 网络唤醒（参考 UpSnap：列表 + 勾选批量唤醒 + 自定义设备 + 唤醒后检测） ---------- */
+var wolSel = new Set();
+/* 唤醒后等待上线的目标：key -> {ip, tries, wait}；检测结果：wolStatus[key] = {up, at} */
+var wolChecks = {};
+var wolStatus = {};
+
+function wolTargets() {
+  var arr = (state.agents || []).map(function (a) {
+    return { key: "A:" + a.id, kind: "agent", id: a.id, name: a.name || a.id,
+      ip: a.ip || "", mac: a.mac || "", online: !!a.online };
+  });
+  (state.wol || []).forEach(function (w) {
+    arr.push({ key: "W:" + w.id, kind: "custom", id: w.id, name: w.name || w.id,
+      ip: w.ip || "", mac: w.mac || "", online: null });
+  });
+  arr.sort(function (x, y) {
+    var r = function (v) { return v === true ? 0 : (v === false ? 1 : 2); };
+    if (r(x.online) !== r(y.online)) return r(x.online) - r(y.online);
+    return String(x.name).localeCompare(String(y.name), "zh-Hans-CN");
+  });
+  return arr;
 }
-function syncBulkBar() {
-  var list = state.agents || [];
+
+function renderWakeView() {
+  var box = $("wolList");
+  if (!box) return;
+  var list = wolTargets();
+  var sig = list.map(function (t) {
+    var st = wolStatus[t.key];
+    var chk = wolChecks[t.key];
+    return [t.key, t.name, t.ip, t.mac, t.online, st ? (st.up ? "1" : "0") : "",
+      (st ? st.at : 0), chk ? chk.tries : ""].join("~");
+  }).join("|") + "#" + Array.from(wolSel).join(",");
+  if (sig === sigs.wol) return;
+  sigs.wol = sig;
+  if (!list.length) {
+    box.innerHTML = emptyHtml("还没有可唤醒的设备",
+      "装了被控端的电脑会自动出现在这里；也可以点右上角「添加设备」手工录入 MAC 地址。");
+  } else {
+    box.innerHTML = list.map(function (t) {
+      var chk = wolChecks[t.key];
+      var st = wolStatus[t.key];
+      var badge;
+      if (chk) badge = '<span class="badge running">唤醒中…</span>';
+      else if (t.kind === "agent") badge = '<span class="badge ' + (t.online ? "on" : "off") + '">' + (t.online ? "在线" : "离线") + '</span>';
+      else if (st) badge = '<span class="badge ' + (st.up ? "on" : "off") + '">' + (st.up ? "在线" : "无响应") + '</span>';
+      else badge = '<span class="badge">自定义</span>';
+      var wakeable = !chk && !(t.kind === "agent" && t.online);
+      var wakeBtn = '<button class="wol-wake-btn' + (chk ? " checking" : (st && st.up ? " up" : "")) + '"' +
+        (wakeable ? ' onclick="wolWakeOne(\'' + esc(t.key) + '\')"' : " disabled") +
+        ' title="' + (wakeable ? "发送 Wake-on-LAN 魔术包" : "该设备已在线") + '">' +
+        ICON_POWER_ON + (chk ? "唤醒中…" : "远程开机") + '</button>';
+      var powerBtn = (t.kind === "agent" && t.online && !chk)
+        ? '<button class="text-btn danger" onclick="shutdownAgent(\'' + esc(t.id) + '\')" title="让这台电脑执行关机">' +
+          ICON_POWER_OFF + '远程关机</button>'
+        : "";
+      var del = t.kind === "custom"
+        ? '<button class="wol-del" onclick="wolRemove(\'' + esc(t.id) + '\')" title="删除这台自定义设备" aria-label="删除">' +
+          '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>'
+        : "";
+      var sub = [t.ip || "-", t.mac || "未录 MAC", t.kind === "custom" ? "自定义设备" : ""].filter(Boolean).join(" · ");
+      return '<div class="wol-card' + (wolSel.has(t.key) ? " sel" : "") + '" data-key="' + esc(t.key) + '">' +
+        '<div class="wol-card-top">' +
+        '<input type="checkbox" class="dev-check" aria-label="选择 ' + esc(t.name) + '"' +
+        (wolSel.has(t.key) ? " checked" : "") + ' onchange="wolToggle(\'' + esc(t.key) + '\', this.checked)">' +
+        '<div class="wol-icon">' + ICON_MONITOR + '</div>' +
+        '<div class="wol-main"><div class="wol-name" title="' + esc(t.name) + '">' + esc(t.name) + '</div>' +
+        '<div class="wol-sub">' + esc(sub) + '</div></div>' +
+        badge + '</div>' +
+        '<div class="wol-card-actions">' + wakeBtn + powerBtn + del + '</div></div>';
+    }).join("");
+  }
+  wolSyncBulk();
+}
+
+function wolSyncBulk() {
+  var list = wolTargets();
   var valid = {};
-  list.forEach(function (a) { valid[a.id] = true; });
-  Array.from(devSel).forEach(function (id) { if (!valid[id]) devSel.delete(id); });
-  var sel = selectedAgents();
-  var onlineSel = sel.filter(function (a) { return a.online; });
-  var all = $("devSelAll");
+  list.forEach(function (t) { valid[t.key] = true; });
+  Array.from(wolSel).forEach(function (k) { if (!valid[k]) wolSel.delete(k); });
+  var sel = list.filter(function (t) { return wolSel.has(t.key); });
+  var wakeableSel = sel.filter(function (t) { return !(t.kind === "agent" && t.online); });
+  var powerableSel = sel.filter(function (t) { return t.kind === "agent" && t.online; });
+  var all = $("wolSelAll");
   if (all) {
     all.checked = list.length > 0 && sel.length === list.length;
     all.indeterminate = sel.length > 0 && sel.length < list.length;
     all.disabled = !list.length;
   }
-  var cnt = $("devSelCount");
+  var cnt = $("wolSelCount");
   if (cnt) {
     cnt.textContent = sel.length
-      ? ("已选 " + sel.length + " 台（在线 " + onlineSel.length + "）")
+      ? ("已选 " + sel.length + " 台（在线 " + powerableSel.length + "）")
       : (list.length ? "勾选设备后可批量开机 / 关机" : "暂无设备");
   }
-  var wk = $("bulkWakeBtn"), pw = $("bulkPowerBtn");
+  var wk = $("wolWakeBtn");
   if (wk) {
-    wk.disabled = !sel.length;
-    wk.innerHTML = ICON_POWER_ON + "远程开机" + (sel.length ? "（" + sel.length + "）" : "");
-    wk.title = sel.length ? ("向选中的 " + sel.length + " 台设备发送 Wake-on-LAN 魔术包") : "先勾选设备";
+    wk.disabled = !wakeableSel.length;
+    wk.innerHTML = ICON_POWER_ON + "批量开机" + (wakeableSel.length ? "（" + wakeableSel.length + "）" : "");
+    wk.title = wakeableSel.length ? ("向选中的 " + wakeableSel.length + " 台设备发送 Wake-on-LAN 魔术包") : "所选设备均在线";
   }
+  var pw = $("wolPowerBtn");
   if (pw) {
-    pw.disabled = !onlineSel.length;
-    pw.innerHTML = ICON_POWER_OFF + "远程关机" + (onlineSel.length ? "（" + onlineSel.length + "）" : "");
-    pw.title = onlineSel.length ? ("关闭选中的 " + onlineSel.length + " 台在线设备") : "所选设备均不在线";
+    pw.disabled = !powerableSel.length;
+    pw.innerHTML = ICON_POWER_OFF + "批量关机" + (powerableSel.length ? "（" + powerableSel.length + "）" : "");
+    pw.title = powerableSel.length ? ("关闭选中的 " + powerableSel.length + " 台在线设备") : "所选设备均不在线";
   }
-  var grid = $("devGrid");
-  if (grid) {
-    grid.querySelectorAll(".dev-card").forEach(function (card) {
-      card.classList.toggle("sel", devSel.has(card.getAttribute("data-aid")));
+  var box = $("wolList");
+  if (box) {
+    box.querySelectorAll(".wol-card").forEach(function (card) {
+      card.classList.toggle("sel", wolSel.has(card.getAttribute("data-key")));
     });
   }
 }
-function toggleSelect(aid, on) {
-  if (on) devSel.add(aid); else devSel.delete(aid);
-  syncBulkBar();
+function wolToggle(key, on) {
+  if (on) wolSel.add(key); else wolSel.delete(key);
+  sigs.wol = "";
+  renderWakeView();
 }
-function toggleSelectAll(on) {
-  (state.agents || []).forEach(function (a) { if (on) devSel.add(a.id); else devSel.delete(a.id); });
-  var grid = $("devGrid");
-  if (grid) grid.querySelectorAll(".dev-check").forEach(function (cb) { cb.checked = !!on; });
-  syncBulkBar();
+function wolSelectAll(on) {
+  wolTargets().forEach(function (t) { if (on) wolSel.add(t.key); else wolSel.delete(t.key); });
+  sigs.wol = "";
+  renderWakeView();
 }
-function wakeSelected() {
-  var sel = selectedAgents();
-  if (!sel.length) return;
-  if (!ui.live) { toast("预览模式：无法发送魔术包"); return; }
-  apiFetch("/api/wake", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ aids: sel.map(function (a) { return a.id; }) })
-  }).then(function (r) { return r.json(); }).then(function (j) {
-    if (j && j.error) { toast(j.error, "bad"); return; }
-    var okN = j.sent != null ? j.sent : 0;
-    var fails = (j.results || []).filter(function (r) { return !r.ok; });
-    var msg = "已向 " + okN + " 台设备发送开机魔术包";
-    if (fails.length) {
-      msg += "；" + fails.length + " 台失败：" + fails.map(function (r) {
-        return (r.name || r.aid || "") + "（" + (r.error || "失败") + "）";
-      }).join("、");
-    }
-    toast(msg, fails.length ? "bad" : "ok");
+
+/* 发送魔术包（单台或一批）。agent 走 /api/wake aids，自定义走 macs */
+function wolWakeList(targets) {
+  targets = (targets || []).filter(function (t) {
+    return !(t.kind === "agent" && t.online) && !wolChecks[t.key];
+  });
+  if (!targets.length) { toast("所选设备都在线，无需唤醒"); return; }
+  if (!ui.live) {
+    toast("预览模式：已模拟向 " + targets.length + " 台设备发送魔术包", "ok");
+    targets.forEach(function (t) {
+      wolChecks[t.key] = { ip: t.ip, tries: 8, wait: 2, demo: true };
+    });
+    sigs.wol = "";
+    renderWakeView();
+    return;
+  }
+  var aids = targets.filter(function (t) { return t.kind === "agent"; }).map(function (t) { return t.id; });
+  var macs = targets.filter(function (t) { return t.kind === "custom"; }).map(function (t) {
+    return { mac: t.mac, ip: t.ip, name: t.name };
+  });
+  var jobs = [];
+  if (aids.length) {
+    jobs.push(apiFetch("/api/wake", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ aids: aids })
+    }).then(function (r) { return r.json(); }));
+  }
+  if (macs.length) {
+    jobs.push(apiFetch("/api/wake", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ macs: macs })
+    }).then(function (r) { return r.json(); }));
+  }
+  if (!jobs.length) return;
+  Promise.all(jobs).then(function (list2) {
+    var okN = 0, fails = [];
+    list2.forEach(function (j) {
+      if (!j || j.error) { fails.push(j && j.error || "请求失败"); return; }
+      (j.results || []).forEach(function (r) {
+        if (r.ok) okN++; else fails.push((r.name || r.aid || "") + "（" + (r.error || "失败") + "）");
+      });
+    });
+    if (okN) toast("已向 " + okN + " 台设备发送开机魔术包", "ok");
+    if (fails.length) toast(fails.join("、"), "bad");
+    targets.forEach(function (t) {
+      var t2 = targets.filter(function (x) { return x.key === t.key; })[0];
+      if (!t2) return;
+      // 无 MAC / 发送失败的设备不进入检测队列
+      if (t2.kind === "custom" && !t2.mac) return;
+      wolChecks[t2.key] = { ip: t2.ip, tries: 10, wait: 2 };
+    });
+    sigs.wol = "";
+    renderWakeView();
   }).catch(function () { toast("发送失败：无法连接主控端", "bad"); });
 }
-function shutdownSelected() {
-  var sel = selectedAgents();
-  var online = sel.filter(function (a) { return a.online; });
-  var offline = sel.length - online.length;
+function wolWakeOne(key) {
+  var t = wolTargets().filter(function (x) { return x.key === key; })[0];
+  if (t) wolWakeList([t]);
+}
+function wolWakeSelected() {
+  wolWakeList(wolTargets().filter(function (t) { return wolSel.has(t.key); }));
+}
+/* 批量关机：只作用于勾选中的在线设备，破坏性操作，两次确认 */
+function wolShutdownSelected() {
+  var sel = wolTargets().filter(function (t) { return wolSel.has(t.key); });
+  var online = sel.filter(function (t) { return t.kind === "agent" && t.online; });
   if (!sel.length) { toast("请先勾选设备"); return; }
   if (!online.length) { toast("所选设备均不在线，无法关机", "bad"); return; }
   if (!ui.live) { toast("预览模式：无法下发关机指令"); return; }
-  var names = online.map(function (a) { return a.name || a.id; });
+  var names = online.map(function (t) { return t.name; });
   var nameText = names.slice(0, 6).join("、") + (names.length > 6 ? " 等" : "");
-  var extra = offline ? "\n\n另有 " + offline + " 台离线设备不会收到指令。" : "";
   showAlert(
     "关闭 " + online.length + " 台电脑？",
-    "将同时关闭：" + nameText + "。\n\n指令会在各设备下次心跳时送达并立即执行，未保存的数据将丢失。" + extra,
+    "将同时关闭：" + nameText + "。\n\n指令会在各设备下次心跳时送达并立即执行，未保存的数据将丢失。",
     "继续", true, function () {
       showAlert(
         "再次确认：关闭 " + online.length + " 台电脑",
@@ -2078,7 +2290,7 @@ function shutdownSelected() {
         "确认关机", true, function () {
           apiFetch("/api/power", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ aids: online.map(function (a) { return a.id; }), action: "shutdown" })
+            body: JSON.stringify({ aids: online.map(function (t) { return t.id; }), action: "shutdown" })
           }).then(function (r) { return r.json(); }).then(function (j) {
             if (j && j.error) { toast(j.error, "bad"); return; }
             var queued = j.queued != null ? j.queued : 0;
@@ -2090,18 +2302,108 @@ function shutdownSelected() {
     });
 }
 
-/* 远程开机：点击即发 Wake-on-LAN 魔术包（不再弹确认框） */
-function wakeAgent(aid) {
-  if (!ui.live) { toast("预览模式：无法发送魔术包"); return; }
-  var a = (state.agents || []).filter(function (x) { return x.id === aid; })[0];
-  var nm = a ? (a.name || a.id) : aid;
-  apiFetch("/api/wake", {
+/* 唤醒后的在线检测：主控端 ping 目标 IP，每 4 秒一次，最多 10 次 */
+setInterval(function () {
+  var keys = Object.keys(wolChecks);
+  if (!keys.length) return;
+  keys.forEach(function (k) {
+    var c = wolChecks[k];
+    if (c.wait > 0) { c.wait--; return; }
+    var finish = function (up) {
+      delete wolChecks[k];
+      wolStatus[k] = { up: up, at: Date.now() };
+      var t = wolTargets().filter(function (x) { return x.key === k; })[0];
+      if (up) toast((t ? t.name : "设备") + " 已上线", "ok");
+      else toast((t ? t.name : "设备") + " 暂时无响应，可能没开 WoL 或已关机");
+      sigs.wol = "";
+      renderWakeView();
+    };
+    if (c.demo) { c.tries--; if (c.tries <= 6) finish(true); return; }
+    if (!c.ip) { finish(false); return; }
+    apiFetch("/api/wol/check", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ip: c.ip })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      c.tries--;
+      if (j && j.up) finish(true);
+      else if (c.tries <= 0) finish(false);
+    }).catch(function () {
+      c.tries--;
+      if (c.tries <= 0) finish(false);
+    });
+  });
+}, 4000);
+
+/* 添加 / 删除自定义唤醒设备 */
+function openWolForm() {
+  $("wolName").value = "";
+  $("wolMac").value = "";
+  $("wolIp").value = "";
+  $("wolFormError").hidden = true;
+  $("wolOverlay").classList.add("show");
+  $("wolName").focus();
+}
+function closeWolForm() { $("wolOverlay").classList.remove("show"); }
+$("wolCancel").onclick = closeWolForm;
+$("wolOverlay").addEventListener("click", function (e) { if (e.target === $("wolOverlay")) closeWolForm(); });
+$("wolIp").addEventListener("keydown", function (e) { if (e.key === "Enter") $("wolSave").click(); });
+$("wolSave").onclick = function () {
+  var name = $("wolName").value.trim();
+  var mac = $("wolMac").value.trim();
+  var ip = $("wolIp").value.trim();
+  var err = $("wolFormError");
+  if (!name) { err.textContent = "请填写设备名称"; err.hidden = false; return; }
+  if (!/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{12}$/.test(mac)) {
+    err.textContent = "MAC 地址格式不正确，示例：14-DD-A9-E0-32-66";
+    err.hidden = false; return;
+  }
+  if (ip && !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
+    err.textContent = "IP 地址格式不正确（可留空）";
+    err.hidden = false; return;
+  }
+  if (!ui.live) {
+    closeWolForm();
+    toast("预览模式：已模拟添加设备「" + name + "」", "ok");
+    return;
+  }
+  apiFetch("/api/wol/add", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ aid: aid })
+    body: JSON.stringify({ name: name, mac: mac, ip: ip })
   }).then(function (r) { return r.json(); }).then(function (j) {
-    if (j && j.error) { toast(j.error); return; }
-    toast("已向 " + nm + " 发送开机魔术包");
-  }).catch(function () { toast("发送失败：无法连接主控端"); });
+    if (j && j.error) { err.textContent = j.error; err.hidden = false; return; }
+    state.wol = j.wol || [];
+    closeWolForm();
+    sigs.wol = "";
+    renderWakeView();
+    toast("已添加设备「" + name + "」", "ok");
+  }).catch(function () {
+    err.textContent = "保存失败：无法连接主控端";
+    err.hidden = false;
+  });
+};
+function wolRemove(wid) {
+  var t = (state.wol || []).filter(function (x) { return x.id === wid; })[0];
+  var nm = t ? t.name : "该设备";
+  showAlert("删除 " + nm + "？", "只从「网络唤醒」列表中移除，不影响设备列表与分发功能。", "删除", true, function () {
+    if (!ui.live) {
+      state.wol = (state.wol || []).filter(function (x) { return x.id !== wid; });
+      wolSel.delete("W:" + wid);
+      sigs.wol = "";
+      renderWakeView();
+      toast("预览模式：已删除"); return;
+    }
+    apiFetch("/api/wol/remove", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: wid })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.error) { toast(j.error, "bad"); return; }
+      state.wol = j.wol || [];
+      wolSel.delete("W:" + wid);
+      sigs.wol = "";
+      renderWakeView();
+      toast("已删除「" + nm + "」", "ok");
+    }).catch(function () { toast("删除失败：无法连接主控端", "bad"); });
+  });
 }
 
 /* 远程关机：破坏性操作，必须二次确认 */
@@ -2139,7 +2441,7 @@ function manualRefresh() {
 
 function renderAll() {
   renderChrome(); renderFiles(); renderDevices(); renderTasks(); renderHistory();
-  renderStats(); renderDeviceGrid(); renderUpdateView(); syncBulkBar();
+  renderStats(); renderDeviceGrid(); renderWakeView(); renderUpdateView();
 }
 
 /* ---------- 运行日志 ---------- */
@@ -2147,17 +2449,17 @@ var LOG_LEVEL_TEXT = { info: "信息", warn: "警告", error: "错误" };
 /* 预览模式（未连接主控端）下展示的演示日志 */
 var DEMO_LOGS = [
   { timeText: "00:12:01", level: "info", msg: "主控端启动完成，运行模式：Windows 主控端，服务地址 http://192.168.1.100:8080" },
-  { timeText: "00:12:02", level: "info", msg: "已自动发布主控内置被控端：v1.4.3（9.4 MB）" },
-  { timeText: "00:12:02", level: "info", msg: "已自动开启静默更新：目标 v1.4.3，20 台已知设备待升级（离线设备上线后自动补）" },
-  { timeText: "00:12:05", level: "info", msg: "设备上线：设计部-01（192.168.1.21，v1.4.3）" },
-  { timeText: "00:12:06", level: "info", msg: "设备上线：车间-台式A（192.168.1.24，v1.4.3）" },
-  { timeText: "00:12:07", level: "info", msg: "设备上线：车间-台式B（192.168.1.25，v1.4.2）" },
-  { timeText: "00:12:07", level: "warn", msg: "版本过旧：车间-台式B 当前 v1.4.2，已纳入静默升级批次" },
+  { timeText: "00:12:02", level: "info", msg: "已自动发布主控内置被控端：v1.4.4（9.4 MB）" },
+  { timeText: "00:12:02", level: "info", msg: "已自动开启静默更新：目标 v1.4.4，20 台已知设备待升级（离线设备上线后自动补）" },
+  { timeText: "00:12:05", level: "info", msg: "设备上线：设计部-01（192.168.1.21，v1.4.4）" },
+  { timeText: "00:12:06", level: "info", msg: "设备上线：车间-台式A（192.168.1.24，v1.4.4）" },
+  { timeText: "00:12:07", level: "info", msg: "设备上线：车间-台式B（192.168.1.25，v1.4.3）" },
+  { timeText: "00:12:07", level: "warn", msg: "版本过旧：车间-台式B 当前 v1.4.3，已纳入静默升级批次" },
   { timeText: "00:12:09", level: "info", msg: "发起分发：2026年产品手册 → 12 台设备（428.0 MB）" },
   { timeText: "00:13:40", level: "info", msg: "分发完成：新版企业视觉规范.pdf → 8 台设备全部成功" },
   { timeText: "00:14:20", level: "info", msg: "远程开机：备用机-01（MAC 40-16-7E-AB-1018）已发送开机魔术包" },
   { timeText: "00:14:32", level: "warn", msg: "接收目录空间不足：财务-01 所在盘 D: 仅剩 6.0 GB，本次任务需 200.0 MB" },
-  { timeText: "00:15:10", level: "info", msg: "开始升级：车间-台式B v1.4.2 → v1.4.3（静默更新）" },
+  { timeText: "00:15:10", level: "info", msg: "开始升级：车间-台式B v1.4.3 → v1.4.4（静默更新）" },
   { timeText: "00:15:24", level: "error", msg: "升级失败：研发-笔记本02 下载校验不通过（SHA-256 不匹配），已回滚并重启旧版本" }
 ];
 
@@ -2168,15 +2470,14 @@ function renderLogs(items) {
     box.innerHTML = emptyHtml("暂无运行日志", "主控端启动、分发与升级等关键事件会记录在这里。");
     return;
   }
-  box.innerHTML = items.map(function (it) {
+  // 最新的事件排在最上面，不用往下翻
+  box.innerHTML = items.slice().reverse().map(function (it) {
     var lv = it.level || "info";
     return '<div class="log-row ' + esc(lv) + '">' +
       '<time>' + esc(it.timeText || "--:--:--") + '</time>' +
       '<span><i class="log-tag">' + esc(LOG_LEVEL_TEXT[lv] || lv) + '</i>' + esc(it.msg || "") + '</span>' +
       '</div>';
   }).join("");
-  // 新日志在底部，滚到底部看最新
-  box.scrollTop = box.scrollHeight;
 }
 
 function loadLogs() {
@@ -2273,6 +2574,17 @@ function renderUpdateView() {
     rowsBox.innerHTML = '<div class="upd-empty">' + (sil.enabled
       ? "静默更新已开启，等待设备上报版本…"
       : "当前没有进行中的升级。点击下方「开启静默更新」，把 v" + esc(rel.version || bnd.version || "-") + " 推给所有设备。") + '</div>';
+  } else if (!pending) {
+    // 批次已全部结束：收成一行摘要，不再常驻 100% 大进度条
+    if (head) head.textContent = "";
+    var finText = sil.finished ? new Date(sil.finished * 1000).toLocaleString("zh-CN", { hour12: false }) : "";
+    var okN = sil.done - (failed || 0);
+    var summary = "上次静默升级已完成：<b>v" + esc(rows.length ? (rows[0].from || "-") : "-") + " → v" +
+      esc(sil.version || rel.version || "-") + "</b> · 成功 " + Math.max(0, okN) + " / " + total +
+      (failed ? " · 失败 " + failed : "") + (finText ? " · 完成于 " + esc(finText) : "");
+    rowsBox.innerHTML = '<div class="upd-done-note">' +
+      '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 8.4 3.2 3.2L13 4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+      '<span>' + summary + '</span></div>';
   } else {
     if (head) head.textContent = done + " / " + total + (failed ? "，失败 " + failed : "") + (pending ? "，待升 " + pending : "");
     rows.sort(function (x, y) {

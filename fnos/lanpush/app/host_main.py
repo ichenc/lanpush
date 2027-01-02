@@ -27,7 +27,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -116,6 +116,7 @@ HISTORY_LIMIT = 800                    # 最多保留的记录条数
 RELEASE_PATH = DATA / "release.json"   # 已发布的新版被控端信息（版本 / SHA-256 / 大小）
 RELEASE_EXE = DATA / "LANPush-Agent.exe"  # 新版被控端安装包
 UPGRADE_PATH = DATA / "upgrades.json"  # 远程升级任务记录，长期保留
+WOL_PATH = DATA / "wol.json"           # 网络唤醒自定义设备（未装被控端的电脑也可以唤醒）
 
 DEFAULT_CONFIG = {
     "port": ACTIVE_PORT,
@@ -611,6 +612,57 @@ def hist_key(r):
     return (str(r.get("tid") or ""), str(r.get("aid") or ""), str(r.get("file") or ""))
 
 
+# ---------------- 网络唤醒：自定义设备 ----------------
+# 参考开源项目 UpSnap：除了已装被控端的设备，还允许手工录入
+# 任意局域网主机的 MAC/IP（比如没装被控端的电脑、打印机、NAS），
+# 一键发送魔术包，并在发送后用 ping 检测是否真的醒了。
+WOL_CUSTOM = []  # [{id, name, mac, ip, addedAt}]
+
+
+def save_wol():
+    save_json(WOL_PATH, WOL_CUSTOM)
+
+
+def load_wol():
+    global WOL_CUSTOM
+    data = load_json(WOL_PATH, [])
+    if not isinstance(data, list):
+        data = []
+    WOL_CUSTOM = []
+    for x in data:
+        if not isinstance(x, dict):
+            continue
+        mac = re.sub(r"[^0-9A-Fa-f]", "", str(x.get("mac") or "")).upper()
+        if len(mac) != 12:
+            continue
+        WOL_CUSTOM.append({
+            "id": str(x.get("id") or ("W%08x" % int(time.time() * 1000))),
+            "name": str(x.get("name") or "自定义设备")[:64],
+            "mac": "-".join(mac[i:i + 2] for i in range(0, 12, 2)),
+            "ip": str(x.get("ip") or "")[:64],
+            "addedAt": float(x.get("addedAt") or 0),
+        })
+
+
+def ping_host(ip: str) -> bool:
+    """用系统 ping 探测主机是否在线（UpSnap 的做法；ICMP 比 TCP 端口更通用）。"""
+    ip = str(ip or "").strip()
+    if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
+        return False
+    if sys.platform == "win32":
+        cmd = ["ping", "-n", "1", "-w", "1500", ip]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        cmd = ["ping", "-c", "1", "-W", "2", ip]
+        flags = 0
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=6, creationflags=flags)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
 def time_text(ts):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts or time.time()))
 
@@ -1092,6 +1144,9 @@ def silent_status() -> dict:
         "failed": failed,
         "pending": pending,
         "rows": rows[-40:],
+        # 批次完成时间：前端用它把已完成批次收成一行摘要，不再常驻大进度条
+        "finished": float((batch or {}).get("finished") or 0),
+        "batchStatus": (batch or {}).get("status", ""),
     }
 
 
@@ -1486,6 +1541,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.forget_agent()
             if path == "/api/wake":
                 return self.wake_agent()
+            if path == "/api/wol/add":
+                return self.wol_add()
+            if path == "/api/wol/remove":
+                return self.wol_remove()
+            if path == "/api/wol/check":
+                return self.wol_check()
             if path == "/api/power":
                 return self.power_agent()
             if path == "/api/logs":
@@ -1823,8 +1884,35 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, "removed": 1})
 
     def wake_agent(self):
-        """远程开机：发送 Wake-on-LAN 魔术包（单台 aid，或批量 aids 列表）"""
+        """远程开机：发送 Wake-on-LAN 魔术包
+
+        支持三种调用：
+        - {aid} 单台已装被控端的设备
+        - {aids: [...]} 批量已装被控端的设备
+        - {macs: [{mac, ip, name}]} 自定义设备（网络唤醒页手工录入的）
+        """
         d = self._body()
+        macs = d.get("macs")
+        if isinstance(macs, list):
+            results = []
+            for m in macs[:50]:
+                if not isinstance(m, dict):
+                    continue
+                nm = str(m.get("name") or "自定义设备")[:64]
+                raw = re.sub(r"[^0-9A-Fa-f]", "", str(m.get("mac") or ""))
+                if len(raw) != 12:
+                    results.append({"name": nm, "ok": False, "error": "MAC 地址无效"})
+                    continue
+                res = send_magic_packet(raw, str(m.get("ip") or ""), "")
+                if not res.get("ok"):
+                    results.append({"name": nm, "ok": False, "error": "发送失败"})
+                    continue
+                rlog("网络唤醒：向自定义设备 %s（%s）发送魔术包" % (nm, raw))
+                results.append({"name": nm, "ok": True})
+            return self._json({
+                "ok": True, "results": results, "count": len(results),
+                "sent": sum(1 for r in results if r["ok"]),
+            })
         aids = d.get("aids")
         if isinstance(aids, list):
             ids = [str(x) for x in aids if str(x or "").strip()]
@@ -1924,6 +2012,49 @@ class Handler(BaseHTTPRequestHandler):
         rlog("下发远程%s：%s（等待设备心跳领取）" % (
             label, a.get("name") or aid))
         self._json({"ok": True, "action": action})
+
+    def wol_add(self):
+        """网络唤醒：手工添加自定义设备（名称 + MAC + 可选 IP）"""
+        d = self._body()
+        name = str(d.get("name") or "").strip()[:64] or "自定义设备"
+        raw = re.sub(r"[^0-9A-Fa-f]", "", str(d.get("mac") or ""))
+        if len(raw) != 12:
+            return self._json({"error": "MAC 地址格式不正确，应为 6 组十六进制（如 14-DD-A9-E0-32-66）"}, 400)
+        mac = "-".join(raw[i:i + 2].upper() for i in range(0, 12, 2))
+        ip = str(d.get("ip") or "").strip()[:64]
+        if ip and not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
+            return self._json({"error": "IP 地址格式不正确（可留空）"}, 400)
+        with LOCK:
+            for x in WOL_CUSTOM:
+                if x.get("mac") == mac:
+                    return self._json({"error": "该 MAC 地址已存在：%s" % x.get("name")}, 400)
+            WOL_CUSTOM.append({
+                "id": "W%08x" % int(time.time() * 1000),
+                "name": name, "mac": mac, "ip": ip, "addedAt": time.time(),
+            })
+        save_wol()
+        rlog("网络唤醒：新增自定义设备 %s（%s）" % (name, mac))
+        return self._json({"ok": True, "wol": [dict(x) for x in WOL_CUSTOM]})
+
+    def wol_remove(self):
+        """网络唤醒：删除自定义设备"""
+        d = self._body()
+        wid = str(d.get("id") or "")
+        with LOCK:
+            gone = next((x for x in WOL_CUSTOM if x.get("id") == wid), None)
+            if gone:
+                WOL_CUSTOM[:] = [x for x in WOL_CUSTOM if x.get("id") != wid]
+        if not gone:
+            return self._json({"error": "未找到该自定义设备"}, 404)
+        save_wol()
+        rlog("网络唤醒：移除自定义设备 %s（%s）" % (gone.get("name"), gone.get("mac")))
+        return self._json({"ok": True, "wol": [dict(x) for x in WOL_CUSTOM]})
+
+    def wol_check(self):
+        """网络唤醒：ping 探测主机是否已被唤醒（发送魔术包后前端轮询用）"""
+        d = self._body()
+        up = ping_host(str(d.get("ip") or ""))
+        return self._json({"ok": True, "up": bool(up)})
 
     def runtime_logs(self):
         """返回运行日志（内存优先，主控端刚重启时回落到落盘文件）"""
@@ -2323,6 +2454,7 @@ def state_payload() -> dict:
         "upgrades": list(UPGRADES[:20]),
         "silent": silent_status(),
         "bundledAgent": {"version": BUNDLED.get("version", "")},
+        "wol": [dict(x) for x in WOL_CUSTOM],
         "nasMode": NAS_MODE,
         # 鉴权模型：网关入口由 fnOS 登录态保护；直连端口视为可信内网
         "auth": "gateway" if GATEWAY_MODE else "none",
@@ -2442,6 +2574,7 @@ def main():
     ensure_firewall()
     load_history()
     load_upgrades()
+    load_wol()
     threading.Thread(target=history_flush_loop, daemon=True).start()
     atexit.register(lambda: _HISTORY_DIRTY and save_history())
 

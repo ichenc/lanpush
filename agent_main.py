@@ -25,7 +25,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 APP_NAME = "LANPush 被控端"
 AGENT_EXE_NAME = "LANPush-Agent.exe"   # 设备上的固定落地名（不带版本号，升级不换路径）
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
