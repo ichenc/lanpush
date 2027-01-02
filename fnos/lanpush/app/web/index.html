@@ -1334,12 +1334,12 @@ a.side-link { text-decoration: none; }
         <div class="log-list" id="logList"></div>
       </section>
 
-      <!-- ========== 视图 5：版本更新（主控内置被控端升级包 + 静默更新进度） ========== -->
+      <!-- ========== 视图 5：版本更新（GitHub 自动检查 + 静默更新进度） ========== -->
       <section class="view" id="view-update" aria-label="版本更新">
         <div class="view-head">
           <div>
             <h1 class="t-title2">版本更新</h1>
-            <p class="sub">主控端自带同版本被控端升级包：替换主控端后，全部被控端自动静默升级。</p>
+            <p class="sub">主控端自动检查 GitHub 新版本并静默推送到全部被控端：发新版不需要人工干预。</p>
           </div>
           <div class="view-actions">
             <span class="badge off" id="updBadge">静默更新未开启</span>
@@ -1351,6 +1351,21 @@ a.side-link { text-decoration: none; }
           <div class="group" aria-label="版本信息">
             <div class="group-head"><span class="group-title">版本信息</span></div>
             <div class="group-body flush"><div class="upd-info" id="updInfo"></div></div>
+          </div>
+          <div class="group" aria-label="自动检查更新">
+            <div class="group-head">
+              <span class="group-title">自动检查更新</span>
+              <span class="t-cap secondary" id="autoCheckText" style="margin-left:auto"></span>
+            </div>
+            <div class="group-body flush"><div class="upd-info" id="autoCheckInfo"></div></div>
+            <div class="group-body" style="border-top:1px solid var(--line-soft);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button class="upd-btn" id="autoCheckToggle" onclick="toggleAutoCheck()">关闭自动检查</button>
+              <button class="secondary-btn" onclick="runAutoCheck()">立即检查</button>
+              <label class="t-cap secondary" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" id="autoCheckSilent" onchange="setAutoCheckSilent(this.checked)">
+                查到新版后自动开启静默更新
+              </label>
+            </div>
           </div>
           <div class="group" aria-label="升级进度">
             <div class="group-head">
@@ -2563,9 +2578,34 @@ function renderUpdateView() {
   }
   html += '<div class="ver-row"><span>静默更新</span><b>' +
     (sil.enabled ? "已开启（目标 v" + esc(sil.version || rel.version || "-") + "）" : "未开启") + '</b></div>';
-  html += '<div class="ver-note"><b>说明：</b>主控端已自带同版本被控端升级包，启动后自动发布并开启静默更新。' +
-    '在线设备下一次心跳（约 2 秒）即开始下载、替换、重启；离线设备开机上线后自动补升；正在传文件的设备会等传输结束再升级。如需临时停发，可点右上角「关闭静默更新」。</div>';
+  html += '<div class="ver-note"><b>说明：</b>主控端会自动检查 GitHub 上的新版本，' +
+    '发现后自动下载被控端升级包并开启静默更新：在线设备下一次心跳（约 2 秒）即开始下载、替换、重启；' +
+    '离线设备开机上线后自动补升；正在传文件的设备会等传输结束再升级。' +
+    '发新版不再需要人工干预，主控端自身升级才需要安装一次新版本。</div>';
   infoBox.innerHTML = html;
+
+  // 自动检查更新
+  var ac = state.autoCheck || {};
+  var acBox = $("autoCheckInfo"), acText = $("autoCheckText"), acBtn = $("autoCheckToggle");
+  var acSilent = $("autoCheckSilent");
+  if (acText) acText.textContent = ac.checking ? "检查中…" : (ac.lastText ? ("上次检查 " + ac.lastText) : "尚未检查");
+  if (acBtn) {
+    acBtn.textContent = ac.enabled ? "关闭自动检查" : "开启自动检查";
+    acBtn.className = ac.enabled ? "upd-btn destructive" : "upd-btn";
+  }
+  if (acSilent) acSilent.checked = !!ac.autoSilent;
+  if (acBox) {
+    var acHtml = '';
+    acHtml += '<div class="ver-row"><span>自动检查</span><b>' + (ac.enabled ? "已开启" : "已关闭") + '</b></div>';
+    acHtml += '<div class="ver-row"><span>检查间隔</span><b>' + Math.round((ac.interval || 3600) / 60) + ' 分钟</b></div>';
+    acHtml += '<div class="ver-row"><span>GitHub 仓库</span><b>' + esc(ac.repo || "-") + '</b></div>';
+    if (ac.lastVer) acHtml += '<div class="ver-row"><span>GitHub 最新版</span><b>v' + esc(ac.lastVer) + '</b></div>';
+    if (ac.msg) {
+      var acCls = ac.state === "error" ? "upd-msg" : "";
+      acHtml += '<div class="ver-row"><span>最近结果</span><b class="' + acCls + '">' + esc(ac.msg) + '</b></div>';
+    }
+    acBox.innerHTML = acHtml;
+  }
 
   // 升级进度
   var head = $("updProgressText");
@@ -2665,6 +2705,46 @@ function toggleSilent() {
         poll();
       }).catch(function () { toast("操作失败：无法连接主控端", "bad"); });
     });
+}
+
+/* ---------- 自动检查更新 ---------- */
+function toggleAutoCheck() {
+  if (!ui.live) { toast("预览模式：无法控制自动检查"); return; }
+  var ac = state.autoCheck || {};
+  var enable = !ac.enabled;
+  apiFetch("/api/autocheck", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: enable ? "on" : "off" })
+  }).then(function (r) { return r.json(); }).then(function () {
+    toast(enable ? "已开启自动检查更新" : "已关闭自动检查更新");
+    poll();
+  }).catch(function () { toast("操作失败：无法连接主控端", "bad"); });
+}
+
+function setAutoCheckSilent(v) {
+  if (!ui.live) { toast("预览模式：无法控制自动检查"); return; }
+  apiFetch("/api/autocheck", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "silent", value: !!v })
+  }).then(function (r) { return r.json(); }).then(function () {
+    toast(v ? "查到新版后将自动开启静默更新" : "查到新版后不会自动开启静默更新");
+    poll();
+  }).catch(function () { toast("操作失败：无法连接主控端", "bad"); });
+}
+
+function runAutoCheck() {
+  if (!ui.live) { toast("预览模式：无法检查更新"); return; }
+  var btn = $("autoCheckText");
+  if (btn) btn.textContent = "检查中…";
+  toast("正在检查 GitHub 新版本…");
+  apiFetch("/api/autocheck/run?force=1", { method: "POST" })
+    .then(function (r) { return r.json(); }).then(function (j) {
+      if (!j) { toast("检查失败", "bad"); return; }
+      if (j.state === "updated") toast("已自动发布 v" + (j.version || "") + " 并开启静默更新", "ok");
+      else if (j.state === "uptodate") toast("已是最新版本 v" + (j.version || ""));
+      else toast(j.msg || "检查未完成", j.state === "error" ? "bad" : "");
+      poll();
+    }).catch(function () { toast("检查失败：无法连接主控端", "bad"); });
 }
 
 /* ---------- 交互 ---------- */

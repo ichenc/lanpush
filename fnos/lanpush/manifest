@@ -1,5 +1,5 @@
 appname=lanpush
-version=1.4.5
+version=1.4.6
 display_name=LANPush
 desc=局域网一对多文件分发工具：一台主控推文件到多台电脑，无人值守、断点续传、支持文件夹整包分发。开源仓库：https://github.com/ichenc/lanpush
 source=thirdparty
@@ -14,4 +14,4 @@ ctl_stop=true
 # 同一 TCP 端口也用于 Windows 被控端的自动发现与文件下载。
 service_port=8080
 checkport=true
-changelog=修复静默更新大面积回滚：升级交接前先释放单实例互斥体（旧版持锁导致新版被误判启动失败而回滚）；清理 PyInstaller 引导环境变量污染；升级统计不再把已回滚计为成功；设备 ID 克隆（如 pc-210/pc-230 共用 ID）启动时自动自愈；版本低于 1.4.5 的设备不再自动推送，需手动替换一次新版被控端
+changelog=发新版不再需要人工干预：主控端自动检查 GitHub 新版本并下载被控端升级包，自动开启静默更新（在线设备 2 秒内开始替换，离线设备上线即补升）；新增「版本更新」页的自动检查开关与立即检查按钮；设备注册表落盘，主控端重启后离线设备不再从列表消失；同时修复 v1.4.5 的升级交接（先释放单实例互斥体、清理 PyInstaller 环境变量污染）、升级统计不再把已回滚计为成功、设备 ID 克隆启动自愈

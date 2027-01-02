@@ -27,7 +27,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.4.5"
+VERSION = "1.4.6"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -116,6 +116,7 @@ HISTORY_LIMIT = 800                    # 最多保留的记录条数
 RELEASE_PATH = DATA / "release.json"   # 已发布的新版被控端信息（版本 / SHA-256 / 大小）
 RELEASE_EXE = DATA / "LANPush-Agent.exe"  # 新版被控端安装包
 UPGRADE_PATH = DATA / "upgrades.json"  # 远程升级任务记录，长期保留
+AGENTS_PATH = DATA / "agents.json"      # 设备注册表：主控重启后离线设备不丢失
 WOL_PATH = DATA / "wol.json"           # 网络唤醒自定义设备（未装被控端的电脑也可以唤醒）
 
 DEFAULT_CONFIG = {
@@ -430,6 +431,7 @@ save_json(CONFIG_PATH, CFG)
 
 LOCK = threading.RLock()
 AGENTS = {}       # id -> {name, ip, last, saveDir, free}
+_AGENTS_DIRTY = False  # 设备注册表有改动，待落盘
 TASKS = {}        # tid -> task —— 仅本次运行有效，不落盘（重启主控即清空）
 TASK_ORDER = []
 HISTORY = []      # 传输历史记录，落盘到 history.json，长期保留
@@ -1033,8 +1035,250 @@ def release_info():
     return r
 
 
+# ---------------------------------------------------------------- GitHub 自动检查更新
+# 目的：发新版不再需要人工装 FPK —— 主控端自己去 GitHub Releases 拉新版被控端，
+# 自动发布 + 自动静默升级。人工只在「装主控端自身的新 FPK」时才需要。
+GITHUB_REPO = "ichenc/lanpush"
+GITHUB_API = "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO
+GITHUB_TOKEN = os.environ.get("LANPUSH_GITHUB_TOKEN", "").strip()
+AUTO_CHECK = {"enabled": True, "interval": 3600, "last": 0.0, "lastVer": "",
+              "state": "", "msg": "", "checking": False}
+AUTO_CHECK_PATH = DATA / "autocheck.json"
+
+
+def _gh_headers() -> dict:
+    h = {"User-Agent": "LANPush/%s" % VERSION, "Accept": "application/vnd.github+json"}
+    if GITHUB_TOKEN:
+        h["Authorization"] = "Bearer " + GITHUB_TOKEN
+    return h
+
+
+def _http_get(url: str, timeout: int = 20) -> bytes:
+    """用标准库取回 URL 内容（不依赖 requests）。fnOS 上 Python 3.8+ 均可用。"""
+    import urllib.request
+    req = urllib.request.Request(url, headers=_gh_headers())
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _http_get_to_file(url: str, dest: Path, timeout: int = 600) -> int:
+    """流式下载到文件，返回写入字节数。"""
+    import urllib.request
+    req = urllib.request.Request(url, headers=_gh_headers())
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    got = 0
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(tmp, "wb") as fh:
+        while True:
+            chunk = resp.read(256 * 1024)
+            if not chunk:
+                break
+            fh.write(chunk)
+            got += len(chunk)
+    os.replace(str(tmp), str(dest))
+    return got
+
+
+def github_latest_release() -> dict:
+    """取 GitHub 最新 Release 的 {tag, assets:[{name,url}]}"""
+    data = json.loads(_http_get(GITHUB_API).decode("utf-8"))
+    assets = []
+    for a in data.get("assets") or []:
+        assets.append({
+            "name": str(a.get("name") or ""),
+            "url": str(a.get("browser_download_url") or ""),
+            "size": int(a.get("size") or 0),
+        })
+    return {"tag": str(data.get("tag_name") or ""), "assets": assets}
+
+
+def pick_agent_asset(assets: list, ver: str) -> str:
+    """在 Release 资产里挑出匹配版本号的新版被控端 exe"""
+    want = "LANPush-Agent-%s.exe" % ver
+    for a in assets:
+        if a.get("name") == want:
+            return a.get("url") or ""
+    # 兜底：取版本号数字最大的 Agent 资产
+    best = None
+    best_key = None
+    for a in assets:
+        m = re.match(r"LANPush-Agent-([\d.]+)\.exe$", str(a.get("name") or ""))
+        if not m:
+            continue
+        key = ver_key(m.group(1))
+        if best_key is None or key > best_key:
+            best_key, best = key, a
+    return (best or {}).get("url") or ""
+
+
+def check_github_update(force: bool = False) -> dict:
+    """检查 GitHub 是否有更新的被控端；有则下载并自动发布 + 开启静默更新。
+
+    返回 {ok, state, msg, version, ...}。state 取值：
+      uptodate / updated / error / no_asset / skipped
+    """
+    global RELEASE
+    with LOCK:
+        if AUTO_CHECK["checking"]:
+            return {"ok": False, "state": "busy", "msg": "正在检查中"}
+        if not force and not AUTO_CHECK["enabled"]:
+            return {"ok": False, "state": "skipped", "msg": "自动检查已关闭"}
+        last = float(AUTO_CHECK.get("last") or 0)
+        if not force and AUTO_CHECK.get("interval") and (time.time() - last) < AUTO_CHECK["interval"]:
+            return {"ok": True, "state": "cached", "msg": "距上次检查不足一个周期",
+                    "version": AUTO_CHECK.get("lastVer") or ""}
+        AUTO_CHECK["checking"] = True
+    try:
+        rel = github_latest_release()
+        tag = str(rel.get("tag") or "").lstrip("v")
+        AUTO_CHECK["last"] = time.time()
+        AUTO_CHECK["lastVer"] = tag
+        cur = str((RELEASE or {}).get("version") or "")
+        cur = cur or str((BUNDLED or {}).get("version") or "")
+        if not tag:
+            AUTO_CHECK.update(state="error", msg="GitHub 返回的版本号为空")
+            return {"ok": False, "state": "error", "msg": "GitHub 返回的版本号为空"}
+        if cur and not ver_lt(cur, tag):
+            AUTO_CHECK.update(state="uptodate", msg="当前已是最新 v%s" % tag)
+            rlog("自动检查更新：已是最新 v%s" % tag)
+            return {"ok": True, "state": "uptodate", "msg": "已是最新 v%s" % tag, "version": tag}
+        url = pick_agent_asset(rel.get("assets") or [], tag)
+        if not url:
+            AUTO_CHECK.update(state="no_asset", msg="Release v%s 里没有被控端安装包" % tag)
+            rlog("自动检查更新：Release v%s 里没有被控端安装包，跳过" % tag, "warn")
+            return {"ok": False, "state": "no_asset", "msg": "Release v%s 里没有被控端安装包" % tag}
+        rlog("自动检查更新：发现新版本 v%s，开始下载被控端安装包…" % tag)
+        tmp = DATA / (".gh-agent-%s.exe" % tag)
+        got = _http_get_to_file(url, tmp)
+        if got < 100000:
+            try:
+                tmp.unlink()
+            except Exception:
+                pass
+            AUTO_CHECK.update(state="error", msg="下载的安装包过小，疑似失败")
+            rlog("自动检查更新：下载的安装包过小（%d 字节），放弃" % got, "error")
+            return {"ok": False, "state": "error", "msg": "下载的安装包过小，疑似失败"}
+        # 校验 SHA-256 并发布
+        h = hashlib.sha256()
+        with open(tmp, "rb") as fh:
+            for chunk in iter(lambda: fh.read(CHUNK), b""):
+                h.update(chunk)
+        sha = h.hexdigest()
+        os.replace(str(tmp), str(RELEASE_EXE))
+        RELEASE = {
+            "version": tag, "size": got, "sha256": sha,
+            "uploadedAt": time.strftime("%Y-%m-%d %H:%M"),
+            "notes": "自动从 GitHub Release v%s 获取" % tag,
+            "fromGithub": True,
+        }
+        save_json(RELEASE_PATH, RELEASE)
+        AUTO_CHECK.update(state="updated", msg="已自动发布 v%s" % tag)
+        rlog("自动检查更新：已从 GitHub 获取并发布 v%s（%s）" % (tag, human(got)))
+        # 自动开启静默更新，让所有被控端（包括离线的，上线即补）自己升级
+        if AUTO_CHECK.get("autoSilent", True):
+            res = start_silent_upgrade(tag)
+            if res.get("ok"):
+                rlog("已自动开启静默更新：目标 v%s，%d 台已知设备待升级（离线设备上线后自动补）" % (
+                    tag, res.get("count") or 0))
+        return {"ok": True, "state": "updated", "msg": "已自动发布 v%s" % tag,
+                "version": tag, "size": got}
+    except Exception as e:
+        msg = str(e)[:200]
+        AUTO_CHECK.update(state="error", msg=msg)
+        rlog("自动检查更新失败：%s" % msg, "error")
+        return {"ok": False, "state": "error", "msg": msg}
+    finally:
+        with LOCK:
+            AUTO_CHECK["checking"] = False
+
+
+def auto_check_loop():
+    """后台定时检查 GitHub 新版本（默认每小时一次）"""
+    while True:
+        time.sleep(60)
+        try:
+            with LOCK:
+                en = bool(AUTO_CHECK.get("enabled"))
+                iv = int(AUTO_CHECK.get("interval") or 3600)
+                last = float(AUTO_CHECK.get("last") or 0)
+            if not en:
+                continue
+            if time.time() - last < iv:
+                continue
+            check_github_update(force=False)
+        except Exception:
+            pass
+
+
+def load_auto_check():
+    d = load_json(AUTO_CHECK_PATH, None)
+    if isinstance(d, dict):
+        for k in ("enabled", "interval", "autoSilent"):
+            if k in d:
+                AUTO_CHECK[k] = d[k]
+        AUTO_CHECK["last"] = float(d.get("last") or 0)
+        AUTO_CHECK["lastVer"] = str(d.get("lastVer") or "")
+    save_auto_check()
+
+
+def save_auto_check():
+    save_json(AUTO_CHECK_PATH, {
+        "enabled": bool(AUTO_CHECK.get("enabled")),
+        "interval": int(AUTO_CHECK.get("interval") or 3600),
+        "autoSilent": bool(AUTO_CHECK.get("autoSilent", True)),
+        "last": float(AUTO_CHECK.get("last") or 0),
+        "lastVer": str(AUTO_CHECK.get("lastVer") or ""),
+    })
+
+
 def save_upgrades():
     save_json(UPGRADE_PATH, UPGRADES[-20:])
+
+
+def save_agents():
+    """设备注册表落盘：主控重启后离线设备仍在列表里（否则「无人值守」名不副实）"""
+    global _AGENTS_DIRTY
+    with LOCK:
+        _AGENTS_DIRTY = False
+        data = {aid: dict(a) for aid, a in AGENTS.items()}
+    save_json(AGENTS_PATH, data)
+
+
+def mark_agents_dirty():
+    global _AGENTS_DIRTY
+    _AGENTS_DIRTY = True
+
+
+def load_agents():
+    """启动时恢复设备注册表。离线设备保留（标记为离线），上线后自动补升级。"""
+    global _AGENTS_DIRTY
+    d = load_json(AGENTS_PATH, None)
+    if not isinstance(d, dict):
+        return
+    with LOCK:
+        for aid, a in d.items():
+            if not isinstance(a, dict):
+                continue
+            aid = str(aid or "")
+            if not aid:
+                continue
+            # 保留上次心跳时间：设备若真的在线，重启后几秒内会自己心跳回来；
+            # 确实离线的则保持离线状态，不会误报。
+            a["last"] = float(a.get("last") or 0)
+            AGENTS[aid] = a
+    _AGENTS_DIRTY = False
+    rlog("已恢复设备注册表：%d 台（含离线设备）" % len(AGENTS))
+
+def agents_flush_loop():
+    """设备注册表异步落盘（避免每次心跳都写盘）"""
+    while True:
+        time.sleep(5)
+        try:
+            with LOCK:
+                dirty = _AGENTS_DIRTY
+            if dirty:
+                save_agents()
+        except Exception:
+            pass
 
 
 TERMINAL_UPGRADE = ("done", "rolled_back", "failed", "unsupported")
@@ -1153,6 +1397,25 @@ def silent_status() -> dict:
         # 批次完成时间：前端用它把已完成批次收成一行摘要，不再常驻大进度条
         "finished": float((batch or {}).get("finished") or 0),
         "batchStatus": (batch or {}).get("status", ""),
+    }
+
+
+def auto_check_status() -> dict:
+    """自动检查更新状态（供网页展示）"""
+    rel = release_info()
+    last = float(AUTO_CHECK.get("last") or 0)
+    return {
+        "enabled": bool(AUTO_CHECK.get("enabled")),
+        "autoSilent": bool(AUTO_CHECK.get("autoSilent", True)),
+        "interval": int(AUTO_CHECK.get("interval") or 3600),
+        "last": last,
+        "lastText": time.strftime("%Y-%m-%d %H:%M", time.localtime(last)) if last else "",
+        "lastVer": str(AUTO_CHECK.get("lastVer") or ""),
+        "state": str(AUTO_CHECK.get("state") or ""),
+        "msg": str(AUTO_CHECK.get("msg") or ""),
+        "checking": bool(AUTO_CHECK.get("checking")),
+        "currentVer": str((rel or {}).get("version") or (BUNDLED or {}).get("version") or VERSION),
+        "repo": GITHUB_REPO,
     }
 
 
@@ -1567,6 +1830,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "removed": n})
             if path == "/api/silent":
                 return self.silent_control()
+            if path == "/api/autocheck":
+                return self.auto_check_control()
+            if path == "/api/autocheck/run":
+                return self.auto_check_run()
             if path == "/api/open_repo":
                 if NAS_MODE or sys.platform != "win32":
                     return self._json({"error": "请通过飞牛文件管理或 SMB 打开待分发目录", "repo": str(REPO)}, 400)
@@ -1635,6 +1902,7 @@ class Handler(BaseHTTPRequestHandler):
                 }
             )
             AGENTS[aid] = a
+            mark_agents_dirty()
             # MAC 权威复核：被控端回传从系统读到的真实地址（macReal）。
             # v1.3.0 及更早的被控端上报的是字节序颠倒的地址，
             # 魔术包发过去必然唤不醒机器 —— 这里用权威值直接纠正。
@@ -1882,11 +2150,13 @@ class Handler(BaseHTTPRequestHandler):
                     AGENTS.pop(k, None)
                     UPGRADE_PENDING.pop(k, None)
                     POWER_CMDS.pop(k, None)
+                mark_agents_dirty()
                 settle_removed_agents(gone)
                 return self._json({"ok": True, "removed": len(gone), "ids": gone})
             if not aid or aid not in AGENTS:
                 return self._json({"error": "未找到该设备"}, 404)
             AGENTS.pop(aid, None)
+            mark_agents_dirty()
             UPGRADE_PENDING.pop(aid, None)
             POWER_CMDS.pop(aid, None)
             for t in TASKS.values():
@@ -2102,6 +2372,33 @@ class Handler(BaseHTTPRequestHandler):
             stop_silent_upgrade()
             return self._json({"ok": True, "status": silent_status()})
         self._json({"ok": True, "status": silent_status()})
+
+    def auto_check_control(self):
+        """自动检查更新设置：查询 / 开关 / 调整周期"""
+        d = self._body()
+        act = str(d.get("action") or "").strip().lower()
+        if act == "on":
+            AUTO_CHECK["enabled"] = True
+        elif act == "off":
+            AUTO_CHECK["enabled"] = False
+        elif act == "silent":
+            AUTO_CHECK["autoSilent"] = bool(d.get("value", True))
+        if d.get("interval") is not None:
+            try:
+                iv = int(d.get("interval"))
+                if iv >= 300:
+                    AUTO_CHECK["interval"] = iv
+            except Exception:
+                pass
+        save_auto_check()
+        self._json({"ok": True, "status": auto_check_status()})
+
+    def auto_check_run(self):
+        """立即检查一次 GitHub 新版本（可带 force=1 忽略周期限制）"""
+        force = str(self._query().get("force") or "") in ("1", "true", "yes")
+        res = check_github_update(force=force)
+        res["status"] = auto_check_status()
+        self._json(res)
 
     def upload(self):
         name = safe_name(self._query().get("name", ""))
@@ -2465,6 +2762,7 @@ def state_payload() -> dict:
         "upgrades": list(UPGRADES[:20]),
         "silent": silent_status(),
         "bundledAgent": {"version": BUNDLED.get("version", "")},
+        "autoCheck": auto_check_status(),
         "wol": [dict(x) for x in WOL_CUSTOM],
         "nasMode": NAS_MODE,
         # 鉴权模型：网关入口由 fnOS 登录态保护；直连端口视为可信内网
@@ -2586,7 +2884,12 @@ def main():
     load_history()
     load_upgrades()
     load_wol()
+    load_auto_check()
+    load_agents()
     threading.Thread(target=history_flush_loop, daemon=True).start()
+    threading.Thread(target=auto_check_loop, daemon=True).start()
+    threading.Thread(target=agents_flush_loop, daemon=True).start()
+    atexit.register(lambda: _AGENTS_DIRTY and save_agents())
     atexit.register(lambda: _HISTORY_DIRTY and save_history())
 
     port = int(CFG.get("port") or 8080)
@@ -2651,6 +2954,17 @@ def main():
         rlog("运行模式：Windows 主控端")
     # 主控端自带的被控端升级包：内置版本更新时自动发布并开启静默更新
     adopt_bundled_agent()
+    # 自动检查 GitHub 新版本（延迟启动，避免和内置包发布竞争；失败不影响主流程）
+    def _deferred_auto_check():
+        time.sleep(20)
+        try:
+            with LOCK:
+                en = bool(AUTO_CHECK.get("enabled"))
+            if en:
+                check_github_update(force=True)
+        except Exception:
+            pass
+    threading.Thread(target=_deferred_auto_check, daemon=True).start()
 
     def open_console():
         webbrowser.open(open_url)
