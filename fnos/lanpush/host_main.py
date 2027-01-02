@@ -27,7 +27,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -1065,10 +1065,7 @@ def apply_upgrade_progress(aid: str, d: dict):
             AGENTS.setdefault(aid, {})["ver"] = newver
         if status in TERMINAL_UPGRADE:
             UPGRADE_PENDING.pop(aid, None)
-            if all(x.get("status") in TERMINAL_UPGRADE
-                   for x in u.get("rows", [])):
-                u["status"] = "done"
-                u["finished"] = time.time()
+            close_batch_if_done(u)
         save_upgrades()
 
 
@@ -1255,10 +1252,23 @@ def adopt_bundled_agent() -> None:
             ver, res.get("count") or 0))
 
 
-def adopt_silent_agent(aid: str, agent_ver: str) -> bool:
-    """新设备（或人工迁移完的旧设备）上线时，自动接进静默更新批次。
+def close_batch_if_done(u: dict) -> bool:
+    """批次内所有行都到终态 → 批次标记 done；调用方需持有 LOCK 并自行 save_upgrades"""
+    if u.get("status") == "done":
+        return False
+    if all(x.get("status") in TERMINAL_UPGRADE for x in u.get("rows", [])):
+        u["status"] = "done"
+        u["finished"] = time.time()
+        return True
+    return False
 
-    返回 True 表示该设备已被纳入静默升级。
+
+def adopt_silent_agent(aid: str, agent_ver: str) -> bool:
+    """新设备（或人工迁移完的旧设备）上线时，自动接进静默更新批次；
+    已在本批次里、但上报版本已经达到目标版本的设备自动结案
+    （例如用户手工把 exe 换成新版，批次行不能永远停在「待升级」）。
+
+    返回 True 表示该设备已被纳入静默升级或已结案。
     """
     if not SILENT.get("enabled") or not SILENT.get("batchId"):
         return False
@@ -1266,6 +1276,7 @@ def adopt_silent_agent(aid: str, agent_ver: str) -> bool:
     ver = SILENT.get("version") or (rel or {}).get("version", "")
     if not ver:
         return False
+    aver = str(agent_ver or "")
     with LOCK:
         batch = None
         for u in UPGRADES:
@@ -1275,16 +1286,32 @@ def adopt_silent_agent(aid: str, agent_ver: str) -> bool:
         if not batch or batch.get("status") == "done":
             # 批次已完成/丢失但静默仍开启：例如后来又有旧版本设备接入，
             # 重建同目标版本的新批次，把它和其他更旧的设备一起带上。
-            aver = str(agent_ver or "")
-            if ver and aver and ver_lt(aver, ver):
+            if aver and ver_lt(aver, ver):
                 res = start_silent_upgrade(ver)
                 return bool(res.get("ok"))
             return False
-        # 已经在这个批次里就跳过
+        # 已在批次里：版本已经达到目标版本 → 自动结案（手动更新 / 升级后未回报）
+        row = None
         for r in batch.get("rows", []):
             if r.get("aid") == aid:
-                return False
-        aver = str(agent_ver or "")
+                row = r
+                break
+        if row is not None:
+            if (row.get("status") not in TERMINAL_UPGRADE and aver
+                    and not ver_lt(aver, ver)):
+                was_first = row.get("status") not in ("pending",)
+                row["status"] = "done"
+                row["pct"] = 100
+                row["to"] = aver[:16]
+                row["msg"] = "已是最新版本（自动结案）"
+                UPGRADE_PENDING.pop(aid, None)
+                close_batch_if_done(batch)
+                save_upgrades()
+                if row.get("from") != aver or was_first:
+                    rlog("静默更新结案：%s 已是 v%s，无需再升级" % (
+                        (AGENTS.get(aid) or {}).get("name") or aid, ver))
+                return True
+            return False
         if aver and not ver_lt(aver, ver):
             return False
         a = AGENTS.get(aid) or {}
@@ -1301,6 +1328,30 @@ def adopt_silent_agent(aid: str, agent_ver: str) -> bool:
     rlog("静默更新：新设备已纳入 → %s（v%s → v%s）" % (
         a.get("name") or aid, aver, ver))
     return True
+
+
+def settle_removed_agents(aids, msg: str = "设备已移除") -> None:
+    """设备被移除后，把升级批次里它仍未终态的行收尾，避免进度永远卡住"""
+    ids = set(str(x) for x in (aids or []) if x)
+    if not ids:
+        return
+    changed = False
+    with LOCK:
+        for u in UPGRADES:
+            if u.get("status") == "done":
+                continue
+            touched = False
+            for r in u.get("rows", []):
+                if r.get("aid") in ids and r.get("status") not in TERMINAL_UPGRADE:
+                    r["status"] = "cancelled"
+                    r["msg"] = msg
+                    UPGRADE_PENDING.pop(r.get("aid"), None)
+                    touched = True
+            if touched:
+                close_batch_if_done(u)
+                changed = True
+        if changed:
+            save_upgrades()
 
 
 # ---------------------------------------------------------------- HTTP
@@ -1759,6 +1810,7 @@ class Handler(BaseHTTPRequestHandler):
                     AGENTS.pop(k, None)
                     UPGRADE_PENDING.pop(k, None)
                     POWER_CMDS.pop(k, None)
+                settle_removed_agents(gone)
                 return self._json({"ok": True, "removed": len(gone), "ids": gone})
             if not aid or aid not in AGENTS:
                 return self._json({"error": "未找到该设备"}, 404)
@@ -1767,11 +1819,40 @@ class Handler(BaseHTTPRequestHandler):
             POWER_CMDS.pop(aid, None)
             for t in TASKS.values():
                 t.get("agents", {}).pop(aid, None)
+            settle_removed_agents([aid])
         self._json({"ok": True, "removed": 1})
 
     def wake_agent(self):
-        """远程开机：发送 Wake-on-LAN 魔术包"""
+        """远程开机：发送 Wake-on-LAN 魔术包（单台 aid，或批量 aids 列表）"""
         d = self._body()
+        aids = d.get("aids")
+        if isinstance(aids, list):
+            ids = [str(x) for x in aids if str(x or "").strip()]
+            results = []
+            for aid in ids:
+                with LOCK:
+                    a = AGENTS.get(aid)
+                if not a:
+                    results.append({"aid": aid, "ok": False, "error": "未找到该设备"})
+                    continue
+                nm = a.get("name") or aid
+                mac = str(a.get("mac") or "")
+                if not mac:
+                    results.append({"aid": aid, "name": nm, "ok": False,
+                                    "error": "未上报 MAC 地址"})
+                    continue
+                res = send_magic_packet(mac, str(a.get("ip") or ""), str(a.get("netmask") or ""))
+                if not res.get("ok"):
+                    results.append({"aid": aid, "name": nm, "ok": False,
+                                    "error": "MAC 地址无效：%s" % mac})
+                    continue
+                rlog("远程开机：向 %s（%s）发送魔术包 → %s" % (
+                    nm, mac, "、".join(res.get("dests") or [])))
+                results.append({"aid": aid, "name": nm, "ok": True})
+            return self._json({
+                "ok": True, "results": results, "count": len(results),
+                "sent": sum(1 for r in results if r["ok"]),
+            })
         aid = str(d.get("aid") or "")
         with LOCK:
             a = AGENTS.get(aid)
@@ -1801,12 +1882,37 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def power_agent(self):
-        """远程关机 / 重启：把指令排队，等设备下次心跳时下发"""
+        """远程关机 / 重启：把指令排队，等设备下次心跳时下发（单台 aid，或批量 aids 列表）"""
         d = self._body()
-        aid = str(d.get("aid") or "")
         action = str(d.get("action") or "").strip().lower()
         if action not in ("shutdown", "restart"):
             return self._json({"error": "action 只能是 shutdown 或 restart"}, 400)
+        label = "关机" if action == "shutdown" else "重启"
+        aids = d.get("aids")
+        if isinstance(aids, list):
+            ids = [str(x) for x in aids if str(x or "").strip()]
+            results, queued = [], []
+            with LOCK:
+                for aid in ids:
+                    a = AGENTS.get(aid)
+                    if not a:
+                        results.append({"aid": aid, "ok": False, "error": "未找到该设备"})
+                        continue
+                    nm = a.get("name") or aid
+                    if not agent_online(a):
+                        results.append({"aid": aid, "name": nm, "ok": False,
+                                        "error": "设备离线，无法下发指令"})
+                        continue
+                    POWER_CMDS[aid] = action
+                    queued.append(nm)
+                    results.append({"aid": aid, "name": nm, "ok": True})
+            for nm in queued:
+                rlog("下发远程%s：%s（等待设备心跳领取）" % (label, nm))
+            return self._json({
+                "ok": True, "action": action, "results": results,
+                "count": len(results), "queued": len(queued),
+            })
+        aid = str(d.get("aid") or "")
         with LOCK:
             a = AGENTS.get(aid)
         if not a:
@@ -1816,7 +1922,7 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             POWER_CMDS[aid] = action
         rlog("下发远程%s：%s（等待设备心跳领取）" % (
-            "关机" if action == "shutdown" else "重启", a.get("name") or aid))
+            label, a.get("name") or aid))
         self._json({"ok": True, "action": action})
 
     def runtime_logs(self):

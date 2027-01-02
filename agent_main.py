@@ -11,6 +11,7 @@ import json
 import os
 import random
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -24,8 +25,9 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 APP_NAME = "LANPush 被控端"
+AGENT_EXE_NAME = "LANPush-Agent.exe"   # 设备上的固定落地名（不带版本号，升级不换路径）
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
 CHUNK = 1024 * 1024
@@ -1255,26 +1257,31 @@ def download_release(base, u):
     return target
 
 
-def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, bak: Path) -> Path:
-    """生成独立的 PowerShell 替换助手。
+def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, target: Path) -> Path:
+    """生成独立的 PowerShell 替换助手（纯 ASCII，无黑框）。
 
-    策略（v1.4.0 修正）：**不覆盖正在运行的 exe**。
-    早期版本直接 Copy-Item 覆盖同名 exe，Windows 上会导致：
-      1) 正在运行的 exe 被改写后，新进程启动时 PyInstaller onefile
-         引导器与被占用的文件句柄冲突，进程卡在引导阶段（只有 1 个线程、CPU 为 0）；
-      2) 文件名永远停在旧版本（内容是新版、名字是旧版），版本号与文件名对不上。
+    策略（v1.4.3 起，固定落地名）：被控端在设备上的文件名永远叫
+    ``LANPush-Agent.exe``（发布包 / 主控内置包仍然带版本号，例如
+    ``LANPush-Agent-1.4.3.exe``，只是安装到设备上不再按版本改名）。
 
-    现在改为：
-      1) 等旧进程退出；
-      2) 把新版复制成**带新版本号的新文件名**（如 LANPush-Agent-1.4.1.exe）；
-      3) 启动新文件名的 exe；
-      4) 等待新版心跳确认（最多 90 秒）；
-      5) 成功 → 清理旧 exe 与临时文件；失败 → 启动旧 exe 回滚。
+    这样做是因为静默更新要「无人值守、路径不变」：文件名带版本号会让每次更新
+    都换路径，自启项、桌面快捷方式、外部引用全部失效，旧文件也容易残留。
+
+    流程：
+      1) 等旧进程退出（最多 60 秒）；
+      2) 把旧 exe 挪到 ``data/.update/prev.exe``（同卷改名）；旧版本若是
+         带版本号的旧名（如 LANPush-Agent-1.4.2.exe），同样先挪走；
+      3) 把新版移到固定路径 ``LANPush-Agent.exe``（先 Move 失败再 Copy）；
+      4) 启动新 exe；
+      5) 等新版本心跳校验通过（最多 90 秒）；
+      6) 成功 → 删除 .update/prev.exe、升级临时文件，并清理同目录下
+         ``LANPush-Agent-*.exe*`` 历史残留（旧版本号 exe 与 .bak）；
+         失败 → 用 prev.exe 回滚到旧版并重启。
     """
     folder = DATA / ".update"
     folder.mkdir(parents=True, exist_ok=True)
     helper = folder / "replace.ps1"
-    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Target,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
+    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Target,[string]$BackupDir,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
 $ErrorActionPreference = 'Stop'
 $Base = $Base.TrimEnd('/')
 function Report($status, $msg, $ver) {
@@ -1283,12 +1290,39 @@ function Report($status, $msg, $ver) {
     Invoke-RestMethod -Uri ($Base + '/api/upgrade/status') -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 5 | Out-Null
   } catch {}
 }
+$Prev = Join-Path $BackupDir 'prev.exe'
+function SamePath($a, $b) {
+  return ($a.TrimEnd('\').ToLower() -eq $b.TrimEnd('\').ToLower())
+}
+function MoveWithRetry($from, $to) {
+  for ($i=0; $i -lt 60; $i++) {
+    try {
+      if (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Force -ErrorAction SilentlyContinue }
+      Move-Item -LiteralPath $from -Destination $to -Force -ErrorAction Stop
+      return $true
+    } catch { Start-Sleep -Milliseconds 500 }
+  }
+  return $false
+}
+function StartApp($path) {
+  try { Start-Process -FilePath $path -ArgumentList @('--server', $Base) } catch {}
+}
 function Rollback($reason) {
-  # old exe was never overwritten, just restart it
-  try {
-    if (Test-Path -LiteralPath $Exe) { Start-Process -FilePath $Exe -ArgumentList @('--server', $Base) }
-  } catch {}
-  try { if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue } } catch {}
+  # 旧 exe 已挪到 $Prev：优先放回原路径（同名或旧名）并启动
+  if (Test-Path -LiteralPath $Prev) {
+    if (SamePath $Exe $Target) {
+      # 同路径升级：先清掉失败的新文件，再把旧版移回
+      try { if (Test-Path -LiteralPath $Exe) { Remove-Item -LiteralPath $Exe -Force -ErrorAction SilentlyContinue } } catch {}
+      if (MoveWithRetry $Prev $Exe) { StartApp $Exe }
+    } else {
+      # 旧名迁移：移回旧路径，删掉新路径
+      if (-not (Test-Path -LiteralPath $Exe)) { MoveWithRetry $Prev $Exe | Out-Null }
+      try { if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue } } catch {}
+      if (Test-Path -LiteralPath $Exe) { StartApp $Exe }
+    }
+  } elseif (Test-Path -LiteralPath $Exe) {
+    StartApp $Exe
+  }
   Report 'rolled_back' $reason ''
 }
 # 1) wait for the old process to exit (max 60s)
@@ -1297,11 +1331,29 @@ for ($i=0; $i -lt 120; $i++) {
   Start-Sleep -Milliseconds 500
 }
 if (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) { Report 'failed' 'old agent did not exit' ''; exit 1 }
-# 2) copy to a NEW versioned filename (never overwrite a running exe)
-try { Copy-Item -LiteralPath $New -Destination $Target -Force } catch { Rollback ('copy failed: ' + $_.Exception.Message); exit 1 }
-# 3) start the new exe with the host address
-try { Start-Process -FilePath $Target -ArgumentList @('--server', $Base) } catch { Rollback ('restart failed: ' + $_.Exception.Message); exit 1 }
-# 4) wait for the new version heartbeat (max 90s)
+New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+# 2) stash the old exe inside data/.update (same volume rename, never overwrite a running exe)
+if (-not (MoveWithRetry $Exe $Prev)) { Report 'failed' 'cannot move old exe' ''; exit 1 }
+# 3) put the new exe at the fixed path (LANPush-Agent.exe)
+$moved = $false
+for ($i=0; $i -lt 60; $i++) {
+  try {
+    Move-Item -LiteralPath $New -Destination $Target -Force -ErrorAction Stop
+    $moved = $true
+    break
+  } catch {
+    try {
+      Copy-Item -LiteralPath $New -Destination $Target -Force -ErrorAction Stop
+      $moved = $true
+      try { Remove-Item -LiteralPath $New -Force -ErrorAction SilentlyContinue } catch {}
+      break
+    } catch { Start-Sleep -Milliseconds 500 }
+  }
+}
+if (-not $moved) { Rollback 'copy failed'; exit 1 }
+# 4) start the new exe
+try { Start-Process -FilePath $Target -ArgumentList @('--server', $Base) -ErrorAction Stop } catch { Rollback ('restart failed: ' + $_.Exception.Message); exit 1 }
+# 5) wait for the new version heartbeat (max 90s)
 $ok = $false
 for ($i=0; $i -lt 90; $i++) {
   Start-Sleep -Seconds 1
@@ -1314,10 +1366,15 @@ for ($i=0; $i -lt 90; $i++) {
   } catch {}
 }
 if ($ok) {
-  # 5) success: remove old exe and temp files
-  try { Copy-Item -LiteralPath $Exe -Destination ($Exe + '.bak') -Force -ErrorAction SilentlyContinue } catch {}
-  try { Remove-Item -LiteralPath $Exe -Force -ErrorAction SilentlyContinue } catch {}
-  try { Remove-Item -LiteralPath $New -Force -ErrorAction SilentlyContinue } catch {}
+  # 6) success: drop the backup and temp files, clean legacy versioned exes / .bak in the app folder
+  try { Remove-Item -LiteralPath $Prev -Force -ErrorAction SilentlyContinue } catch {}
+  try { if (Test-Path -LiteralPath $New) { Remove-Item -LiteralPath $New -Force -ErrorAction SilentlyContinue } } catch {}
+  try {
+    $dir = Split-Path -Parent $Target
+    Get-ChildItem -LiteralPath $dir -Filter 'LANPush-Agent-*.exe*' -File -ErrorAction SilentlyContinue | ForEach-Object {
+      try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
+    }
+  } catch {}
   Report 'done' '' $TargetVer
 } else {
   Rollback 'no new-version heartbeat within 90s'
@@ -1353,11 +1410,10 @@ def apply_update(base, aid, u):
             report_update_status(base, aid, uid, "failed", 100, msg)
             return
         exe = Path(sys.executable).resolve()
-        # 新版本用带版本号的新文件名，不覆盖正在运行的 exe
-        stem = exe.stem
-        if stem.lower().startswith("lanpush-agent"):
-            stem = "LANPush-Agent"
-        target_exe = exe.with_name("%s-%s.exe" % (stem, ver))
+        # 固定落地名：设备上的被控端永远叫 LANPush-Agent.exe，升级不换路径。
+        # 带版本号的只是发布包文件名（Release / 主控内置包）；旧版本号 exe 与 .bak
+        # 由替换助手在升级成功后清理。
+        target_exe = exe.with_name(AGENT_EXE_NAME)
         helper = write_replace_helper(base, aid, uid, ver, exe, new, target_exe)
         with UPDATE_LOCK:
             UPDATE_STATE["status"] = "restarting"
@@ -1373,8 +1429,8 @@ def apply_update(base, aid, u):
         try:
             proc = subprocess.Popen(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
-                 str(os.getpid()), str(exe), str(new), str(target_exe), base, aid, uid, ver,
-                 str(u.get("token") or uid)],
+                 str(os.getpid()), str(exe), str(new), str(target_exe), str(DATA / ".update"),
+                 base, aid, uid, ver, str(u.get("token") or uid)],
                 creationflags=flags, close_fds=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -1422,6 +1478,7 @@ def main():
     if STATUS["mac"]:
         log("本机 MAC：%s　IP：%s" % (STATUS["mac"], "、".join(STATUS["ips"]) or "-"))
     repair_autostart_path()
+    cleanup_legacy_agent_files()
 
     base = cfg.get("server") or ""
     fail_streak = 0
@@ -1755,9 +1812,95 @@ def msgbox(text, title="LANPush"):
         log(str(text))
 
 
+def migrate_to_fixed_name() -> bool:
+    """旧版升级助手（≤ v1.4.2）升级后落下的是带版本号的新文件名
+    （如 LANPush-Agent-1.4.3.exe）。v1.4.3 起启动时把自身迁回固定名
+    LANPush-Agent.exe：复制自身 → 启动固定名新进程 → 当前进程退出。
+    返回 True 表示已完成交接，调用方应立即退出。
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+    try:
+        exe = Path(sys.executable).resolve()
+        if exe.name.lower() == AGENT_EXE_NAME.lower():
+            return False
+        target = exe.with_name(AGENT_EXE_NAME)
+        for _ in range(3):
+            try:
+                if target.exists():
+                    target.unlink()
+                shutil.copy2(exe, target)
+                break
+            except Exception:
+                time.sleep(0.3)
+        else:
+            return False
+        env = dict(os.environ)
+        env["LANPUSH_HEAL_WAIT"] = "1"  # 新进程若拿不到单实例互斥体会稍等重试
+        # 此时旧进程还没获取互斥体（迁移在 single_instance 之前），新进程可直接启动
+        subprocess.Popen([str(target)] + sys.argv[1:], env=env, close_fds=True)
+        time.sleep(0.25)
+        return True
+    except Exception:
+        return False
+
+
+def cleanup_legacy_agent_files():
+    """固定名运行时，后台重试清理同目录下旧版本号 exe 与 .bak 残留（旧版助手留下的）。"""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    try:
+        exe = Path(sys.executable).resolve()
+        if exe.name.lower() != AGENT_EXE_NAME.lower():
+            return
+        folder = exe.parent
+    except Exception:
+        return
+
+    def work():
+        upd = DATA / ".update"
+        for _ in range(30):
+            left = []
+            try:
+                items = list(folder.glob("LANPush-Agent-*.exe*"))
+            except Exception:
+                items = []
+            for p in items:
+                try:
+                    if p.is_file():
+                        p.unlink()
+                except Exception:
+                    left.append(p)
+            # 顺带清掉旧助手可能留在 data/.update 里的下载临时文件与回滚备份
+            for name in ("LANPush-Agent-new.exe", "prev.exe"):
+                q = upd / name
+                try:
+                    if q.is_file():
+                        q.unlink()
+                except Exception:
+                    left.append(q)
+            if not left:
+                return
+            time.sleep(0.4)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
 if __name__ == "__main__":
+    # v1.4.3：旧版助手可能已把新版落成带版本号的文件（LANPush-Agent-1.4.3.exe），
+    # 先迁移回固定名 LANPush-Agent.exe（必须在创建托盘 / 获取互斥体之前）
+    if migrate_to_fixed_name():
+        os._exit(0)
     # 必须在创建托盘之前检查：否则重复实例的托盘线程已起来，return 无法结束进程
-    if not single_instance():
+    ok = single_instance()
+    if not ok and os.environ.get("LANPUSH_HEAL_WAIT") == "1":
+        # 由旧名迁移拉起的新进程：旧进程可能还没完全退出释放互斥体，稍等重试
+        for _ in range(40):
+            time.sleep(0.25)
+            if single_instance():
+                ok = True
+                break
+    if not ok:
         try:
             log("已经有一个被控端在运行，本次退出（未创建第二个托盘）")
         except Exception:

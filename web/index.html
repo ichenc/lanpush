@@ -644,6 +644,39 @@ a.side-link { text-decoration: none; }
 }
 .dev-card-actions .text-btn svg { flex: 0 0 auto; }
 
+/* 设备多选 + 批量远程开关机 */
+.dev-bulk {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 12px; padding: 8px 12px; border-radius: 12px;
+  background: var(--bg-secondary); box-shadow: 0 0 0 1px var(--separator);
+}
+.dev-bulk label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; font-size: 0.8125rem; font-weight: 600; cursor: pointer; user-select: none; }
+.dev-bulk .dev-bulk-count { font-size: 0.75rem; color: var(--label-secondary); font-variant-numeric: tabular-nums; }
+.dev-bulk .spacer { flex: 1 1 auto; }
+.dev-bulk .secondary-btn { min-height: 34px; padding: 0 11px; font-size: 0.75rem; gap: 5px; }
+.dev-bulk .secondary-btn svg { flex: 0 0 auto; }
+.dev-bulk .secondary-btn.danger { color: var(--red-text); }
+.dev-bulk .secondary-btn.danger:hover:not(:disabled) { background: var(--red-tint); }
+.dev-bulk .secondary-btn:disabled { color: var(--label-tertiary); background: var(--bg-fill); cursor: not-allowed; opacity: 0.5; transform: none; }
+.dev-check {
+  -webkit-appearance: none; appearance: none; width: 17px; height: 17px; margin: 0; flex: 0 0 auto;
+  border-radius: 5px; border: 1.5px solid var(--label-tertiary); background: var(--bg-secondary);
+  cursor: pointer; position: relative; transition: background 120ms ease, border-color 120ms ease;
+}
+.dev-check:hover { border-color: var(--blue); }
+.dev-check:checked { background: var(--blue); border-color: var(--blue); }
+.dev-check:checked::after {
+  content: ""; position: absolute; left: 4.5px; top: 1.5px; width: 4px; height: 8px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.dev-check:indeterminate { background: var(--blue); border-color: var(--blue); }
+.dev-check:indeterminate::after {
+  content: ""; position: absolute; left: 3px; top: 6px; width: 8px; height: 2px; background: #fff;
+}
+.dev-check:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.dev-card.sel { box-shadow: 0 0 0 1.5px var(--blue), 0 0 0 4px var(--blue-tint); }
+.dev-card-top .dev-check { margin-right: 1px; }
+
 /* F19 版本与升级 */
 .upgrade-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 14px; align-items: start; }
 .release-banner {
@@ -1182,6 +1215,13 @@ a.side-link { text-decoration: none; }
           </div>
         </div>
         <div class="stats-strip" id="devStats"></div>
+        <div class="dev-bulk" id="devBulk" role="group" aria-label="批量操作">
+          <label for="devSelAll"><input type="checkbox" class="dev-check" id="devSelAll" onchange="toggleSelectAll(this.checked)">全选</label>
+          <span class="dev-bulk-count" id="devSelCount">未选择设备</span>
+          <span class="spacer"></span>
+          <button class="secondary-btn" id="bulkWakeBtn" onclick="wakeSelected()" disabled></button>
+          <button class="secondary-btn danger" id="bulkPowerBtn" onclick="shutdownSelected()" disabled></button>
+        </div>
         <div class="dev-grid" id="devGrid"></div>
       </section>
 
@@ -1473,7 +1513,7 @@ function demoState() {
       diskDrive: "D:", diskOk: true,
       mac: "40-16-7E-AB-" + String(1000 + i).slice(-4),
       ips: ["192.168.1." + (21 + i)],
-      ver: old ? "1.4.1" : "1.4.2", ago: on ? 1 + (i % 4) : 240 + i * 7
+      ver: old ? "1.4.2" : "1.4.3", ago: on ? 1 + (i % 4) : 240 + i * 7
     };
   });
   var repo = [
@@ -1510,19 +1550,19 @@ function demoState() {
     });
   }
   var updRows = [
-    { aid: "AG-1003", name: "车间-台式A", from: "1.4.1", to: "1.4.2", status: "done", pct: 100, msg: "" },
-    { aid: "AG-1004", name: "车间-台式B", from: "1.4.1", to: "1.4.2", status: "downloading", pct: 62, msg: "正在下载新版本 9.4 MB" },
-    { aid: "AG-1005", name: "财务-01", from: "1.4.1", to: "1.4.2", status: "pending", pct: 0, msg: "" },
-    { aid: "AG-1011", name: "研发-笔记本01", from: "1.4.1", to: "1.4.2", status: "restarting", pct: 100, msg: "正在替换并重启" },
-    { aid: "AG-1018", name: "备用机-01", from: "1.4.1", to: "1.4.2", status: "pending", pct: 0, msg: "" }
+    { aid: "AG-1003", name: "车间-台式A", from: "1.4.2", to: "1.4.3", status: "done", pct: 100, msg: "已是最新版本（自动结案）" },
+    { aid: "AG-1004", name: "车间-台式B", from: "1.4.2", to: "1.4.3", status: "downloading", pct: 62, msg: "正在下载新版本 9.4 MB" },
+    { aid: "AG-1005", name: "财务-01", from: "1.4.2", to: "1.4.3", status: "pending", pct: 0, msg: "" },
+    { aid: "AG-1011", name: "研发-笔记本01", from: "1.4.2", to: "1.4.3", status: "restarting", pct: 100, msg: "正在替换并重启" },
+    { aid: "AG-1018", name: "备用机-01", from: "1.4.2", to: "1.4.3", status: "pending", pct: 0, msg: "" }
   ];
   var s = {
-    app: "LANPush", version: "1.4.2",
+    app: "LANPush", version: "1.4.3",
     host: { url: "http://192.168.1.100:8080", repo: "C:\\LANPush\\待分发", hostname: "主控电脑-DESKTOP" },
     agents: agents, repo: repo, tasks: [running, done], history: hist, defaultDir: "",
-    release: { version: "1.4.2", size: 9844450, uploadedAt: "2027-01-02 01:20", bundled: true, sha256: "demo" },
-    bundledAgent: { version: "1.4.2" },
-    silent: { enabled: true, version: "1.4.2", batchId: "U-DEMO", total: 5, done: 1, failed: 0, pending: 4, rows: updRows }
+    release: { version: "1.4.3", size: 9844450, uploadedAt: "2027-01-02 01:20", bundled: true, sha256: "demo" },
+    bundledAgent: { version: "1.4.3" },
+    silent: { enabled: true, version: "1.4.3", batchId: "U-DEMO", total: 5, done: 1, failed: 0, pending: 4, rows: updRows }
   };
   s.stats = computeStats(s);
   return s;
@@ -1631,6 +1671,12 @@ function renderChrome() {
 var ICON_FILE = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 2.5h6.2L15.5 6.8V17a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z" fill="var(--bg-fill)" stroke="var(--label-secondary)" stroke-width="1.2" stroke-linejoin="round"/><path d="M11 2.5v4.5h4.5" stroke="var(--label-secondary)" stroke-width="1.2" stroke-linejoin="round"/></svg>';
 var ICON_DIR = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.5 5.2c0-.7.6-1.2 1.2-1.2h3.6l1.6 1.8h7.4c.7 0 1.2.5 1.2 1.2v8.8c0 .7-.5 1.2-1.2 1.2H3.7c-.6 0-1.2-.5-1.2-1.2V5.2Z" fill="var(--orange-tint)" stroke="var(--orange-text)" stroke-width="1.2" stroke-linejoin="round"/></svg>';
 var ICON_MONITOR = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="2.4" y="3.4" width="15.2" height="10.4" rx="1.7" stroke="currentColor" stroke-width="1.4"/><path d="M7 16.6h6M10 13.8v2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+/* 远程电源图标：开机=实心闪电（通电），关机=线框电源符号 */
+var ICON_POWER_ON = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">' +
+  '<path d="M9.4 1.3 4 9h3.2l-.9 5.7L12 7H8.7l.7-5.7z" fill="currentColor"/></svg>';
+var ICON_POWER_OFF = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">' +
+  '<path d="M8 2v5.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+  '<path d="M5.2 4.2a4.9 4.9 0 1 0 5.6 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 
 /* F30 按扩展名显示彩色文件图标 */
 function fileIcon(name, isDir) {
@@ -1914,18 +1960,18 @@ function renderDeviceGrid() {
     var macHtml = '<div><span>MAC 地址</span><b class="wrap">' + esc(a.mac || "未上报") + '</b></div>';
     // 远程电源操作：开机对离线设备也可用（WoL 魔术包）；关机仅限在线
     // 两个按钮左右各占一半、中间留白：开机=实心闪电（通电），关机=线框电源符号
-    var ICON_POWER_ON = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">' +
-      '<path d="M9.4 1.3 4 9h3.2l-.9 5.7L12 7H8.7l.7-5.7z" fill="currentColor"/></svg>';
-    var ICON_POWER_OFF = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">' +
-      '<path d="M8 2v5.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
-      '<path d="M5.2 4.2a4.9 4.9 0 1 0 5.6 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
     var powerBtns = '<div class="dev-card-actions">' +
       '<button class="text-btn" onclick="wakeAgent(\'' + esc(a.id) + '\')" title="发送 Wake-on-LAN 魔术包唤醒这台电脑">' +
       ICON_POWER_ON + '远程开机</button>' +
       '<button class="text-btn danger" onclick="shutdownAgent(\'' + esc(a.id) + '\')" title="让这台电脑执行关机"' +
       (a.online ? "" : " disabled") + '>' + ICON_POWER_OFF + '远程关机</button></div>';
-    return '<div class="dev-card' + (a.online ? "" : " off") + '">' +
-      '<div class="dev-card-top"><div class="dev-avatar">' + ICON_MONITOR + '</div>' +
+    return '<div class="dev-card' + (a.online ? "" : " off") + (devSel.has(a.id) ? " sel" : "") +
+      '" data-aid="' + esc(a.id) + '">' +
+      '<div class="dev-card-top">' +
+      '<input type="checkbox" class="dev-check" aria-label="选择 ' + esc(a.name || a.id) + '"' +
+      (devSel.has(a.id) ? " checked" : "") +
+      ' onchange="toggleSelect(\'' + esc(a.id) + '\', this.checked)">' +
+      '<div class="dev-avatar">' + ICON_MONITOR + '</div>' +
       '<div style="min-width:0;flex:1"><div class="dev-card-name" title="' + esc(a.name) + '">' + esc(a.name || a.id) + '</div>' +
       '<div class="dev-card-ip">' + esc(a.ip || "-") + '</div></div>' +
       '<span class="badge ' + (a.online ? "on" : "off") + '">' + (a.online ? "在线" : "离线") + '</span></div>' +
@@ -1938,6 +1984,110 @@ function renderDeviceGrid() {
       powerBtns +
       '</div>';
   }).join("");
+}
+
+/* ---------- 设备多选与批量远程开关机 ---------- */
+var devSel = new Set();
+function selectedAgents() {
+  return (state.agents || []).filter(function (a) { return devSel.has(a.id); });
+}
+function syncBulkBar() {
+  var list = state.agents || [];
+  var valid = {};
+  list.forEach(function (a) { valid[a.id] = true; });
+  Array.from(devSel).forEach(function (id) { if (!valid[id]) devSel.delete(id); });
+  var sel = selectedAgents();
+  var onlineSel = sel.filter(function (a) { return a.online; });
+  var all = $("devSelAll");
+  if (all) {
+    all.checked = list.length > 0 && sel.length === list.length;
+    all.indeterminate = sel.length > 0 && sel.length < list.length;
+    all.disabled = !list.length;
+  }
+  var cnt = $("devSelCount");
+  if (cnt) {
+    cnt.textContent = sel.length
+      ? ("已选 " + sel.length + " 台（在线 " + onlineSel.length + "）")
+      : (list.length ? "勾选设备后可批量开机 / 关机" : "暂无设备");
+  }
+  var wk = $("bulkWakeBtn"), pw = $("bulkPowerBtn");
+  if (wk) {
+    wk.disabled = !sel.length;
+    wk.innerHTML = ICON_POWER_ON + "远程开机" + (sel.length ? "（" + sel.length + "）" : "");
+    wk.title = sel.length ? ("向选中的 " + sel.length + " 台设备发送 Wake-on-LAN 魔术包") : "先勾选设备";
+  }
+  if (pw) {
+    pw.disabled = !onlineSel.length;
+    pw.innerHTML = ICON_POWER_OFF + "远程关机" + (onlineSel.length ? "（" + onlineSel.length + "）" : "");
+    pw.title = onlineSel.length ? ("关闭选中的 " + onlineSel.length + " 台在线设备") : "所选设备均不在线";
+  }
+  var grid = $("devGrid");
+  if (grid) {
+    grid.querySelectorAll(".dev-card").forEach(function (card) {
+      card.classList.toggle("sel", devSel.has(card.getAttribute("data-aid")));
+    });
+  }
+}
+function toggleSelect(aid, on) {
+  if (on) devSel.add(aid); else devSel.delete(aid);
+  syncBulkBar();
+}
+function toggleSelectAll(on) {
+  (state.agents || []).forEach(function (a) { if (on) devSel.add(a.id); else devSel.delete(a.id); });
+  var grid = $("devGrid");
+  if (grid) grid.querySelectorAll(".dev-check").forEach(function (cb) { cb.checked = !!on; });
+  syncBulkBar();
+}
+function wakeSelected() {
+  var sel = selectedAgents();
+  if (!sel.length) return;
+  if (!ui.live) { toast("预览模式：无法发送魔术包"); return; }
+  apiFetch("/api/wake", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ aids: sel.map(function (a) { return a.id; }) })
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.error) { toast(j.error, "bad"); return; }
+    var okN = j.sent != null ? j.sent : 0;
+    var fails = (j.results || []).filter(function (r) { return !r.ok; });
+    var msg = "已向 " + okN + " 台设备发送开机魔术包";
+    if (fails.length) {
+      msg += "；" + fails.length + " 台失败：" + fails.map(function (r) {
+        return (r.name || r.aid || "") + "（" + (r.error || "失败") + "）";
+      }).join("、");
+    }
+    toast(msg, fails.length ? "bad" : "ok");
+  }).catch(function () { toast("发送失败：无法连接主控端", "bad"); });
+}
+function shutdownSelected() {
+  var sel = selectedAgents();
+  var online = sel.filter(function (a) { return a.online; });
+  var offline = sel.length - online.length;
+  if (!sel.length) { toast("请先勾选设备"); return; }
+  if (!online.length) { toast("所选设备均不在线，无法关机", "bad"); return; }
+  if (!ui.live) { toast("预览模式：无法下发关机指令"); return; }
+  var names = online.map(function (a) { return a.name || a.id; });
+  var nameText = names.slice(0, 6).join("、") + (names.length > 6 ? " 等" : "");
+  var extra = offline ? "\n\n另有 " + offline + " 台离线设备不会收到指令。" : "";
+  showAlert(
+    "关闭 " + online.length + " 台电脑？",
+    "将同时关闭：" + nameText + "。\n\n指令会在各设备下次心跳时送达并立即执行，未保存的数据将丢失。" + extra,
+    "继续", true, function () {
+      showAlert(
+        "再次确认：关闭 " + online.length + " 台电脑",
+        "此操作无法撤销。确定要关闭这 " + online.length + " 台在线的电脑吗？",
+        "确认关机", true, function () {
+          apiFetch("/api/power", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ aids: online.map(function (a) { return a.id; }), action: "shutdown" })
+          }).then(function (r) { return r.json(); }).then(function (j) {
+            if (j && j.error) { toast(j.error, "bad"); return; }
+            var queued = j.queued != null ? j.queued : 0;
+            var fails = (j.results || []).filter(function (r) { return !r.ok; });
+            toast("已向 " + queued + " 台设备下发关机指令" + (fails.length ? "；" + fails.length + " 台失败" : ""),
+              fails.length ? "bad" : "ok");
+          }).catch(function () { toast("下发失败：无法连接主控端", "bad"); });
+        });
+    });
 }
 
 /* 远程开机：点击即发 Wake-on-LAN 魔术包（不再弹确认框） */
@@ -1989,7 +2139,7 @@ function manualRefresh() {
 
 function renderAll() {
   renderChrome(); renderFiles(); renderDevices(); renderTasks(); renderHistory();
-  renderStats(); renderDeviceGrid(); renderUpdateView();
+  renderStats(); renderDeviceGrid(); renderUpdateView(); syncBulkBar();
 }
 
 /* ---------- 运行日志 ---------- */
@@ -1997,17 +2147,17 @@ var LOG_LEVEL_TEXT = { info: "信息", warn: "警告", error: "错误" };
 /* 预览模式（未连接主控端）下展示的演示日志 */
 var DEMO_LOGS = [
   { timeText: "00:12:01", level: "info", msg: "主控端启动完成，运行模式：Windows 主控端，服务地址 http://192.168.1.100:8080" },
-  { timeText: "00:12:02", level: "info", msg: "已自动发布主控内置被控端：v1.4.2（9.4 MB）" },
-  { timeText: "00:12:02", level: "info", msg: "已自动开启静默更新：目标 v1.4.2，20 台已知设备待升级（离线设备上线后自动补）" },
-  { timeText: "00:12:05", level: "info", msg: "设备上线：设计部-01（192.168.1.21，v1.4.2）" },
-  { timeText: "00:12:06", level: "info", msg: "设备上线：车间-台式A（192.168.1.24，v1.4.2）" },
-  { timeText: "00:12:07", level: "info", msg: "设备上线：车间-台式B（192.168.1.25，v1.4.1）" },
-  { timeText: "00:12:07", level: "warn", msg: "版本过旧：车间-台式B 当前 v1.4.1，已纳入静默升级批次" },
+  { timeText: "00:12:02", level: "info", msg: "已自动发布主控内置被控端：v1.4.3（9.4 MB）" },
+  { timeText: "00:12:02", level: "info", msg: "已自动开启静默更新：目标 v1.4.3，20 台已知设备待升级（离线设备上线后自动补）" },
+  { timeText: "00:12:05", level: "info", msg: "设备上线：设计部-01（192.168.1.21，v1.4.3）" },
+  { timeText: "00:12:06", level: "info", msg: "设备上线：车间-台式A（192.168.1.24，v1.4.3）" },
+  { timeText: "00:12:07", level: "info", msg: "设备上线：车间-台式B（192.168.1.25，v1.4.2）" },
+  { timeText: "00:12:07", level: "warn", msg: "版本过旧：车间-台式B 当前 v1.4.2，已纳入静默升级批次" },
   { timeText: "00:12:09", level: "info", msg: "发起分发：2026年产品手册 → 12 台设备（428.0 MB）" },
   { timeText: "00:13:40", level: "info", msg: "分发完成：新版企业视觉规范.pdf → 8 台设备全部成功" },
   { timeText: "00:14:20", level: "info", msg: "远程开机：备用机-01（MAC 40-16-7E-AB-1018）已发送开机魔术包" },
   { timeText: "00:14:32", level: "warn", msg: "接收目录空间不足：财务-01 所在盘 D: 仅剩 6.0 GB，本次任务需 200.0 MB" },
-  { timeText: "00:15:10", level: "info", msg: "开始升级：车间-台式B v1.4.1 → v1.4.2（静默更新）" },
+  { timeText: "00:15:10", level: "info", msg: "开始升级：车间-台式B v1.4.2 → v1.4.3（静默更新）" },
   { timeText: "00:15:24", level: "error", msg: "升级失败：研发-笔记本02 下载校验不通过（SHA-256 不匹配），已回滚并重启旧版本" }
 ];
 

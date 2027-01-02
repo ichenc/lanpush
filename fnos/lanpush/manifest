@@ -1,5 +1,5 @@
 appname=lanpush
-version=1.4.2
+version=1.4.3
 display_name=LANPush
 desc=局域网一对多文件分发工具：一台主控推文件到多台电脑，无人值守、断点续传、支持文件夹整包分发。开源仓库：https://github.com/ichenc/lanpush
 source=thirdparty
@@ -14,4 +14,4 @@ ctl_stop=true
 # 同一 TCP 端口也用于 Windows 被控端的自动发现与文件下载。
 service_port=8080
 checkport=true
-changelog=主控端内置同版本被控端升级包，启动后自动发布并开启静默更新；新增侧栏「版本更新」页，实时显示每台设备升级进度；开机无需再弹确认框且提示不再显示目的地数量
+changelog=被控端固定落地名 LANPush-Agent.exe，静默更新后自动清理旧版本残留；升级进度自动结案，手动更新过的设备不再卡住；设备列表支持勾选与全选批量开机 / 关机
