@@ -25,7 +25,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_APPLICATION, IDI_WARNING
 
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 APP_NAME = "LANPush 被控端"
 AGENT_EXE_NAME = "LANPush-Agent.exe"   # 设备上的固定落地名（不带版本号，升级不换路径）
 DISCOVERY_PORT = 8099        # 主控 -> 被控，广播
@@ -538,6 +538,20 @@ def load_config() -> dict:
         pass
     if not cfg.get("id"):
         cfg["id"] = default_id()
+    # 克隆自愈：整盘克隆 / 直接拷贝运行目录会把别人的设备 ID 带过来，
+    # 两台电脑共用一个 ID 时在主控端互相顶掉（列表里只剩一台、来回变名）。
+    # ID 后缀嵌的就是本机 MAC 后 6 位 —— 与当前真实 MAC 对不上就重新生成。
+    try:
+        _tail = (local_mac() or "").replace("-", "")[-6:]
+    except Exception:
+        _tail = ""
+    if _tail and cfg.get("id"):
+        m = re.match(r"^(.*)-([0-9A-Za-z]{6})$", str(cfg["id"]))
+        if m and m.group(2).upper() != _tail.upper():
+            oldid = cfg["id"]
+            _host = current_hostname() or m.group(1) or "PC"
+            cfg["id"] = "%s-%s" % (_host, _tail)
+            log("设备 ID %s 与本机 MAC 不符（多为克隆残留），已重置为 %s" % (oldid, cfg["id"]))
     # 关键修复：机器名每次启动都以系统当前值为准，
     # 否则改完电脑名后配置文件里仍是旧的 DESKTOP-xxx。
     osname = current_hostname()
@@ -617,6 +631,28 @@ def single_instance() -> bool:
         return True  # 都建不了就放行，避免误杀
     except Exception:
         return True
+
+
+def release_single_instance():
+    """主动释放单实例互斥体。
+
+    升级交接的关键一步：旧进程必须先交出互斥体再拉起新版，
+    否则新版启动时拿不到锁会干净退出（code=0），旧进程 3 秒健康检查
+    就会把它误判为「启动失败」而回滚 —— v1.4.4→1.4.5 九台设备集体
+    回滚失联的根因。释放后本进程继续运行（不再防重复实例），新版
+    立即可获取锁。
+    """
+    global _MUTEX_HANDLE
+    try:
+        if _MUTEX_HANDLE:
+            import ctypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle(_MUTEX_HANDLE)
+    except Exception:
+        pass
+    _MUTEX_HANDLE = None
 
 
 def ensure_firewall():
@@ -1257,33 +1293,24 @@ def download_release(base, u):
     return target
 
 
-def write_replace_helper(base, aid, uid, ver, exe: Path, new: Path, target: Path) -> Path:
-    """生成独立的 PowerShell 替换助手（纯 ASCII，无黑框）。
+def write_replace_helper(base, aid, uid, ver, exe_path: Path, backup_dir: Path) -> Path:
+    """生成升级看门狗（纯 ASCII，无黑框）。
 
-    策略（v1.4.3 起，固定落地名）：被控端在设备上的文件名永远叫
-    ``LANPush-Agent.exe``（发布包 / 主控内置包仍然带版本号，例如
-    ``LANPush-Agent-1.4.3.exe``，只是安装到设备上不再按版本改名）。
-
-    这样做是因为静默更新要「无人值守、路径不变」：文件名带版本号会让每次更新
-    都换路径，自启项、桌面快捷方式、外部引用全部失效，旧文件也容易残留。
-
-    流程：
-      1) 等旧进程退出（最多 60 秒）；
-      2) 把旧 exe 挪到 ``data/.update/prev.exe``（同卷改名）；旧版本若是
-         带版本号的旧名（如 LANPush-Agent-1.4.2.exe），同样先挪走；
-      3) 把新版移到固定路径 ``LANPush-Agent.exe``（先 Move 失败再 Copy）；
-      4) 启动新 exe；
-      5) 等新版本心跳校验通过（最多 90 秒）；
-      6) 成功 → 删除 .update/prev.exe、升级临时文件，并清理同目录下
-         ``LANPush-Agent-*.exe*`` 历史残留（旧版本号 exe 与 .bak）；
-         失败 → 用 prev.exe 回滚到旧版并重启。
+    v1.4.5 起新版 exe 改由旧 Python 进程直接启动（干净环境 + 健康检查），
+    不再经过 PowerShell。本脚本只做两件事：
+      1) 等新版本心跳校验（最多 90 秒）：
+         成功 → 删除 .update/prev.exe 备份并清理同目录历史残留；
+         失败 → 终止新进程、把 prev.exe 放回原路径重启旧版（自动回滚）。
     """
-    folder = DATA / ".update"
+    folder = backup_dir
     folder.mkdir(parents=True, exist_ok=True)
-    helper = folder / "replace.ps1"
-    script = r'''param([int]$OldPid,[string]$Exe,[string]$New,[string]$Target,[string]$BackupDir,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
+    helper = folder / "watchdog.ps1"
+    script = r'''param([int]$OldPid,[string]$Exe,[string]$BackupDir,[string]$Base,[string]$Aid,[string]$Uid,[string]$TargetVer,[string]$Token)
 $ErrorActionPreference = 'Stop'
 $Base = $Base.TrimEnd('/')
+# PyInstaller onefile vars must never leak into any exe we start (see agent docs)
+try { Remove-Item Env:_MEIPASS2 -ErrorAction SilentlyContinue } catch {}
+try { Get-ChildItem Env: -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '_PYI*' -or $_.Name -like '_MEI*' } | Remove-Item -ErrorAction SilentlyContinue } catch {}
 function Report($status, $msg, $ver) {
   try {
     $body = @{ aid=$Aid; id=$Uid; status=$status; msg=$msg; ver=$ver } | ConvertTo-Json -Compress
@@ -1291,8 +1318,10 @@ function Report($status, $msg, $ver) {
   } catch {}
 }
 $Prev = Join-Path $BackupDir 'prev.exe'
-function SamePath($a, $b) {
-  return ($a.TrimEnd('\').ToLower() -eq $b.TrimEnd('\').ToLower())
+function StopAtPath($p) {
+  try {
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $p } | Stop-Process -Force -ErrorAction SilentlyContinue
+  } catch {}
 }
 function MoveWithRetry($from, $to) {
   for ($i=0; $i -lt 60; $i++) {
@@ -1304,56 +1333,12 @@ function MoveWithRetry($from, $to) {
   }
   return $false
 }
-function StartApp($path) {
-  try { Start-Process -FilePath $path -ArgumentList @('--server', $Base) } catch {}
-}
-function Rollback($reason) {
-  # 旧 exe 已挪到 $Prev：优先放回原路径（同名或旧名）并启动
-  if (Test-Path -LiteralPath $Prev) {
-    if (SamePath $Exe $Target) {
-      # 同路径升级：先清掉失败的新文件，再把旧版移回
-      try { if (Test-Path -LiteralPath $Exe) { Remove-Item -LiteralPath $Exe -Force -ErrorAction SilentlyContinue } } catch {}
-      if (MoveWithRetry $Prev $Exe) { StartApp $Exe }
-    } else {
-      # 旧名迁移：移回旧路径，删掉新路径
-      if (-not (Test-Path -LiteralPath $Exe)) { MoveWithRetry $Prev $Exe | Out-Null }
-      try { if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force -ErrorAction SilentlyContinue } } catch {}
-      if (Test-Path -LiteralPath $Exe) { StartApp $Exe }
-    }
-  } elseif (Test-Path -LiteralPath $Exe) {
-    StartApp $Exe
-  }
-  Report 'rolled_back' $reason ''
-}
-# 1) wait for the old process to exit (max 60s)
-for ($i=0; $i -lt 120; $i++) {
+# 1) let the old process exit (max 30s; it exits right after starting the new one)
+for ($i=0; $i -lt 60; $i++) {
   if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) { break }
   Start-Sleep -Milliseconds 500
 }
-if (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) { Report 'failed' 'old agent did not exit' ''; exit 1 }
-New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
-# 2) stash the old exe inside data/.update (same volume rename, never overwrite a running exe)
-if (-not (MoveWithRetry $Exe $Prev)) { Report 'failed' 'cannot move old exe' ''; exit 1 }
-# 3) put the new exe at the fixed path (LANPush-Agent.exe)
-$moved = $false
-for ($i=0; $i -lt 60; $i++) {
-  try {
-    Move-Item -LiteralPath $New -Destination $Target -Force -ErrorAction Stop
-    $moved = $true
-    break
-  } catch {
-    try {
-      Copy-Item -LiteralPath $New -Destination $Target -Force -ErrorAction Stop
-      $moved = $true
-      try { Remove-Item -LiteralPath $New -Force -ErrorAction SilentlyContinue } catch {}
-      break
-    } catch { Start-Sleep -Milliseconds 500 }
-  }
-}
-if (-not $moved) { Rollback 'copy failed'; exit 1 }
-# 4) start the new exe
-try { Start-Process -FilePath $Target -ArgumentList @('--server', $Base) -ErrorAction Stop } catch { Rollback ('restart failed: ' + $_.Exception.Message); exit 1 }
-# 5) wait for the new version heartbeat (max 90s)
+# 2) wait for the new version heartbeat (max 90s)
 $ok = $false
 for ($i=0; $i -lt 90; $i++) {
   Start-Sleep -Seconds 1
@@ -1366,28 +1351,48 @@ for ($i=0; $i -lt 90; $i++) {
   } catch {}
 }
 if ($ok) {
-  # 6) success: drop the backup and temp files, clean legacy versioned exes / .bak in the app folder
   try { Remove-Item -LiteralPath $Prev -Force -ErrorAction SilentlyContinue } catch {}
-  try { if (Test-Path -LiteralPath $New) { Remove-Item -LiteralPath $New -Force -ErrorAction SilentlyContinue } } catch {}
   try {
-    $dir = Split-Path -Parent $Target
+    $dir = Split-Path -Parent $Exe
     Get-ChildItem -LiteralPath $dir -Filter 'LANPush-Agent-*.exe*' -File -ErrorAction SilentlyContinue | ForEach-Object {
       try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
     }
   } catch {}
   Report 'done' '' $TargetVer
 } else {
-  Rollback 'no new-version heartbeat within 90s'
+  # rollback: kill the (silent) new exe first, then restore prev and start the old version
+  StopAtPath $Exe
+  Start-Sleep -Milliseconds 600
+  if (Test-Path -LiteralPath $Prev) {
+    if (MoveWithRetry $Prev $Exe) {
+      try { Start-Process -FilePath $Exe -ArgumentList @('--server', $Base) -ErrorAction Stop } catch {}
+    }
+  } elseif (Test-Path -LiteralPath $Exe) {
+    try { Start-Process -FilePath $Exe -ArgumentList @('--server', $Base) -ErrorAction Stop } catch {}
+  }
+  Report 'rolled_back' 'no new-version heartbeat within 90s' ''
 }
 '''
-    # 脚本必须是纯 ASCII：PowerShell 5.1 读 UTF-8 无 BOM 脚本会乱码，
-    # 而这里一旦混入中文就会在写文件时抛 UnicodeEncodeError。
+    # 脚本必须是纯 ASCII：PowerShell 5.1 读 UTF-8 无 BOM 脚本会乱码。
     try:
         script.encode("ascii")
     except UnicodeEncodeError:
         script = script.encode("ascii", "ignore").decode("ascii")
     helper.write_text(script, encoding="ascii")
     return helper
+
+
+def _clean_build_env() -> dict:
+    """去掉 PyInstaller onefile 注入的环境变量（_MEIPASS2 / _PYI*）。
+
+    带着它们去启动另一个 PyInstaller exe，会让新进程误判自己是引导子进程、
+    直接使用旧进程的临时解压目录（已删除）而瞬间退出 —— v1.4.4 静默更新
+    大面积回滚的根因。凡是「被控端再去拉起 exe」的地方都必须用干净环境。
+    """
+    env = dict(os.environ)
+    for k in [x for x in env if x == "_MEIPASS2" or x.startswith("_PYI") or x.startswith("_MEI")]:
+        env.pop(k, None)
+    return env
 
 
 def apply_update(base, aid, u):
@@ -1411,34 +1416,89 @@ def apply_update(base, aid, u):
             return
         exe = Path(sys.executable).resolve()
         # 固定落地名：设备上的被控端永远叫 LANPush-Agent.exe，升级不换路径。
-        # 带版本号的只是发布包文件名（Release / 主控内置包）；旧版本号 exe 与 .bak
-        # 由替换助手在升级成功后清理。
         target_exe = exe.with_name(AGENT_EXE_NAME)
-        helper = write_replace_helper(base, aid, uid, ver, exe, new, target_exe)
+        upd = DATA / ".update"
+        upd.mkdir(parents=True, exist_ok=True)
+        prev = upd / "prev.exe"
         with UPDATE_LOCK:
             UPDATE_STATE["status"] = "restarting"
             UPDATE_STATE["pct"] = 100
-            UPDATE_STATE["msg"] = "等待替换并重启"
+            UPDATE_STATE["msg"] = "替换文件并重启"
         # 预先落盘 token：重启后的新进程会读出来上报，
         # 主控端据此确认「确实换成了新 exe」，而不是靠版本号字符串比对。
         write_upgrade_token(str(u.get("token") or uid))
-        log("已拉起替换助手，准备以 v%s 重启（%s）" % (ver, target_exe.name))
-        # 注意：不能用 DETACHED_PROCESS(0x8)——它会让 powershell.exe -File 静默跳过脚本直接退出，
-        # 替换助手看似拉起却什么都不做。CREATE_NO_WINDOW 才是正确的「不弹黑框」方式。
         flags = 0x00000200 | 0x08000000  # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+        env = _clean_build_env()
+        env["LANPUSH_HEAL_WAIT"] = "1"  # 新进程暂时拿不到互斥体（本进程还没退）会重试 10 秒
+        # 1) 旧 exe 挪到 data/.update/prev.exe（正在运行的 exe 允许同卷改名）
+        for _ in range(20):
+            try:
+                if prev.exists():
+                    prev.unlink()
+                os.replace(str(exe), str(prev))
+                break
+            except OSError:
+                time.sleep(0.5)
+        else:
+            raise OSError("旧版 exe 被占用（多为杀毒软件锁定），本次放弃升级")
+        # 2) 新版落到固定路径
         try:
-            proc = subprocess.Popen(
+            os.replace(str(new), str(target_exe))
+        except OSError:
+            shutil.copy2(str(new), str(target_exe))
+            try:
+                new.unlink()
+            except Exception:
+                pass
+        # 3) 先交出单实例互斥体，再以干净环境启动新版（不经过 PowerShell，
+        #    规避 v1.4.4 实测的「助手链路启动即死」问题）。
+        #    不先释放的话，新版拿不到锁会在引导阶段干净退出（code=0），
+        #    下面的健康检查必然误判 → 回滚风暴。
+        release_single_instance()
+        log("准备以 v%s 重启（%s）" % (ver, target_exe.name))
+        proc = subprocess.Popen(
+            [str(target_exe), "--server", base],
+            creationflags=flags, close_fds=True, env=env,
+            cwd=str(exe.parent),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        # 4) 3 秒健康检查（此时互斥体已交出，新版退必是真失败）：
+        #    新版没起来就立即原地回滚，绝不让设备没有被控端
+        time.sleep(3)
+        if proc.poll() is not None:
+            log("新版进程 3 秒内退出（疑似被杀毒拦截），自动回滚旧版")
+            try:
+                target_exe.unlink()
+            except Exception:
+                pass
+            try:
+                os.replace(str(prev), str(target_exe))
+            except OSError:
+                shutil.copy2(str(prev), str(target_exe))
+            # 本进程（旧版）仍在运行，只是把 exe 文件恢复回固定路径即可；
+            # 重新拿回互斥体，继续防重复实例。不能再 Popen 一份旧版，
+            # 否则会产生双实例。
+            if not single_instance():
+                time.sleep(0.5)
+                single_instance()
+            with UPDATE_LOCK:
+                UPDATE_STATE.clear()
+            report_update_status(base, aid, uid, "failed", 100, "新版启动即退出，已回滚旧版")
+            UPDATE_DONE_IDS.add(uid)
+            return  # 本进程（旧版）继续运行
+        # 5) 拉起看门狗：等新版本心跳校验，成功清备份，失败回滚
+        helper = write_replace_helper(base, aid, uid, ver, target_exe, upd)
+        try:
+            subprocess.Popen(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
-                 str(os.getpid()), str(exe), str(new), str(target_exe), str(DATA / ".update"),
+                 str(os.getpid()), str(target_exe), str(upd),
                  base, aid, uid, ver, str(u.get("token") or uid)],
                 creationflags=flags, close_fds=True,
+                env=_clean_build_env(),
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
-            time.sleep(0.6)
-            if proc.poll() is not None:
-                log("替换助手已退出（返回码 %s），请检查应用目录权限或 PowerShell 策略" % proc.returncode)
         except Exception as e:
-            log("拉起替换助手失败：%s" % e)
+            log("拉起升级看门狗失败：%s（升级继续；如需还原请用 data/.update/prev.exe）" % e)
         time.sleep(0.3)
         os._exit(0)
     except Exception as e:
@@ -1835,7 +1895,7 @@ def migrate_to_fixed_name() -> bool:
                 time.sleep(0.3)
         else:
             return False
-        env = dict(os.environ)
+        env = _clean_build_env()
         env["LANPUSH_HEAL_WAIT"] = "1"  # 新进程若拿不到单实例互斥体会稍等重试
         # 此时旧进程还没获取互斥体（迁移在 single_instance 之前），新进程可直接启动
         subprocess.Popen([str(target)] + sys.argv[1:], env=env, close_fds=True)
@@ -1872,7 +1932,7 @@ def cleanup_legacy_agent_files():
                 except Exception:
                     left.append(p)
             # 顺带清掉旧助手可能留在 data/.update 里的下载临时文件与回滚备份
-            for name in ("LANPush-Agent-new.exe", "prev.exe"):
+            for name in ("LANPush-Agent-new.exe",):
                 q = upd / name
                 try:
                     if q.is_file():

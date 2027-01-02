@@ -27,7 +27,7 @@ from pathlib import Path
 
 from tray import tray_available, run_tray, stop_tray, IDI_INFORMATION, IDI_WARNING
 
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 APP_NAME = "LANPush"
 DISCOVERY_PORT = 8099      # 主控 -> 被控，广播
 DISCOVERY_REPLY_PORT = 8098  # 被控 -> 主控，主动询问
@@ -856,7 +856,11 @@ def bump_patch(ver: str) -> str:
 # 被控端支持「心跳下发 update 指令」的最早版本。
 # v1.0.3 之前的被控端（v1.0.1 / v1.0.2）只解析 heartbeat 里的 server + tasks，
 # 完全不认 update 字段，因此永远无法被远程升级 —— 必须先人工换一次 exe。
-MIN_UPGRADABLE_VER = "1.0.3"
+# v1.4.5 起：自动升级要求被控端 ≥ v1.4.5（该版本起升级改为旧进程直启新版 +
+# 健康检查 + 看门狗回滚，老版本 ≤ v1.4.4 的替换链路存在「新版启动即死、
+# 回滚也失败」的隐患，不容许再赌）。更旧的设备请在被控端未运行时
+# 手动用新版 exe 覆盖 LANPush-Agent.exe，跑起来之后即恢复全自动。
+MIN_UPGRADABLE_VER = "1.4.5"
 
 
 def ver_key(ver: str):
@@ -1132,8 +1136,10 @@ def silent_status() -> dict:
                 batch = u
                 break
     rows = (batch or {}).get("rows", [])
-    done = sum(1 for r in rows if r.get("status") in TERMINAL_UPGRADE)
-    failed = sum(1 for r in rows if r.get("status") == "failed")
+    # 注意区分：done 只算真正升到目标版本的；rolled_back / failed 是失败，
+    # 之前把 rolled_back 也算进 done，导致「成功 10/10」但设备其实全都回滚了。
+    done = sum(1 for r in rows if r.get("status") == "done")
+    failed = sum(1 for r in rows if r.get("status") in ("failed", "rolled_back", "unsupported"))
     pending = sum(1 for r in rows if r.get("status") not in TERMINAL_UPGRADE)
     return {
         "enabled": bool(SILENT.get("enabled")),
@@ -1172,10 +1178,12 @@ def start_silent_upgrade(version: str = "") -> dict:
     now = time.time()
     with LOCK:
         rows = []
+        skipped_old = 0
         for aid, a in AGENTS.items():
             aver = str(a.get("ver") or "")
             if not agent_can_upgrade(a):
                 # 版本过旧的设备无法远程升级，先跳过，等它人工迁移到新版后再自动接上
+                skipped_old += 1
                 continue
             if aver and not ver_lt(aver, ver):
                 # 已经是目标版本或更高，不用升
@@ -1201,6 +1209,9 @@ def start_silent_upgrade(version: str = "") -> dict:
         save_upgrades()
     rlog("开启静默更新：v%s，共 %d 台设备待升级（在线设备立即生效，离线设备上线后自动补）" % (
         ver, len(rows)))
+    if skipped_old:
+        rlog("另有 %d 台设备版本早于 v%s，为安全起见不自动升级；请在被控端未运行时手动用新版 exe 覆盖 LANPush-Agent.exe" % (
+            skipped_old, MIN_UPGRADABLE_VER))
     return {"ok": True, "id": uid, "version": ver, "count": len(rows)}
 
 
